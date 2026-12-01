@@ -9,9 +9,12 @@ import {
   Flame,
   MapPin,
   Plus,
+  Search,
+  Share2,
   Sparkles,
   Utensils,
   X,
+  Zap,
 } from "lucide-react";
 import type {
   AppBootstrapPayload,
@@ -21,11 +24,11 @@ import type {
 
 export const SHEFFIELD_AREAS = [
   { name: "Ecclesall Road", postcode: "S11 8TD", lat: 53.3688, lng: -1.4998 },
-  { name: "Glossop Road / Broomhill", postcode: "S10 2GW", lat: 53.3795, lng: -1.4882 },
-  { name: "Hillsborough", postcode: "S6 4HA", lat: 53.4041, lng: -1.5037 },
-  { name: "Kelham Island", postcode: "S3 8RY", lat: 53.3894, lng: -1.4741 },
-  { name: "London Road", postcode: "S2 4LA", lat: 53.3698, lng: -1.4748 },
-  { name: "City Centre", postcode: "S1 4BS", lat: 53.3811, lng: -1.4701 },
+  { name: "Broomhill & Crookes", postcode: "S10 2GW", lat: 53.3802, lng: -1.4882 },
+  { name: "City & Kelham", postcode: "S1 4BS", lat: 53.3822, lng: -1.4741 },
+  { name: "Hillsborough & Spital", postcode: "S6 4HA", lat: 53.4041, lng: -1.5037 },
+  { name: "London & Abbeydale", postcode: "S2 4LT", lat: 53.3679, lng: -1.476 },
+  { name: "Woodseats", postcode: "S8 0SE", lat: 53.3446, lng: -1.4814 },
 ];
 
 interface QueueTabProps {
@@ -33,9 +36,15 @@ interface QueueTabProps {
   members: MemberPublic[];
   activeMember: MemberPublic | null;
   onDataUpdated: (data: AppBootstrapPayload, toastMsg?: string) => void;
+  onBoostTriggered: (
+    data: AppBootstrapPayload,
+    restaurant: RestaurantWithStats,
+    boosted: boolean
+  ) => void;
   onSelectDossier: (r: RestaurantWithStats) => void;
   onGraduateAndBallot: (r: RestaurantWithStats) => void;
   onOpenAddModal: () => void;
+  onShareText: (text: string, label: string) => void;
 }
 
 const WHEEL_COLORS = [
@@ -46,38 +55,104 @@ const WHEEL_COLORS = [
   "#7F1D1D",
   "#C2410C",
   "#A16207",
+  "#1D4ED8",
 ];
+
+function buildWhatsAppInvite(r: RestaurantWithStats, memberName?: string) {
+  const boostTag =
+    r.boostCount > 0 ? ` ⚡ BOOST BAR™ ACTIVE (+${r.boostCount * 3} power)` : "";
+  const byobTag = r.isByob ? " 🍺 BYOB" : "";
+  return `🌶️ THE CURRY CONGLOMERATE SUMMONS${
+    memberName ? ` (from ${memberName})` : ""
+  }\n\nNext Sheffield Target: *${r.name}*\n📍 ${r.address}${byobTag}${boostTag}\n🍛 Order Intel: ${
+    r.signatureDish ?? "House specials"
+  }\n\nDon't forget to inspect the hot wipes & 0% pint pricing!`;
+}
 
 export function QueueTab({
   restaurants,
   members,
   activeMember,
   onDataUpdated,
+  onBoostTriggered,
   onSelectDossier,
   onGraduateAndBallot,
   onOpenAddModal,
+  onShareText,
 }: QueueTabProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [filterMode, setFilterMode] = useState<"all" | "byob" | "boosted">("all");
+  const [areaFilter, setAreaFilter] = useState<string>("all");
+
+  // Wheel of Spice state
   const [wheelOpen, setWheelOpen] = useState(false);
-  const [weightByUpvotes, setWeightByUpvotes] = useState(true);
+  const [weightByPower, setWeightByPower] = useState(true);
   const [spinning, setSpinning] = useState(false);
   const [wheelRotation, setWheelRotation] = useState(0);
   const [winner, setWinner] = useState<RestaurantWithStats | null>(null);
+
+  // Sheriff Woody's Night-Out Oracle state
+  const [woodyOpen, setWoodyOpen] = useState(false);
+  const [woodyArea, setWoodyArea] = useState("all");
+  const [woodyByobOnly, setWoodyByobOnly] = useState(false);
+  const [woodyPick, setWoodyPick] = useState<RestaurantWithStats | null>(null);
+  const [woodyLine, setWoodyLine] = useState("");
 
   const memberMap = useMemo(
     () => new Map(members.map((m) => [m.id, m])),
     [members]
   );
 
-  const queued = useMemo(() => {
+  const allQueued = useMemo(() => {
     return restaurants
       .filter((r) => r.status === "queued")
-      .sort((a, b) => b.upvoteCount - a.upvoteCount);
+      .sort(
+        (a, b) =>
+          b.queuePower - a.queuePower ||
+          b.upvoteCount - a.upvoteCount ||
+          a.name.localeCompare(b.name)
+      );
   }, [restaurants]);
+
+  const areas = useMemo(() => {
+    const set = new Set(allQueued.map((r) => r.area));
+    return Array.from(set).sort();
+  }, [allQueued]);
+
+  const filteredQueued = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allQueued.filter((r) => {
+      if (filterMode === "byob" && !r.isByob) return false;
+      if (filterMode === "boosted" && r.boostCount === 0) return false;
+      if (areaFilter !== "all" && r.area !== areaFilter) return false;
+      if (!q) return true;
+      return (
+        r.name.toLowerCase().includes(q) ||
+        r.area.toLowerCase().includes(q) ||
+        r.postcode.toLowerCase().includes(q) ||
+        (r.signatureDish ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [allQueued, search, filterMode, areaFilter]);
+
+  const topTargetId = allQueued[0]?.queuePower > 0 ? allQueued[0].id : null;
+
+  // For the roulette wheel, use up to 8 top contenders from the current filtered list so slice labels stay super crisp
+  const wheelCandidates = useMemo(() => {
+    const source = filteredQueued.length >= 2 ? filteredQueued : allQueued;
+    return source.slice(0, 8);
+  }, [filteredQueued, allQueued]);
+
+  const myBoostedRest = useMemo(
+    () =>
+      allQueued.find((r) => r.id === activeMember?.boostedRestaurantId) ?? null,
+    [allQueued, activeMember]
+  );
 
   const handleToggleUpvote = async (restaurant: RestaurantWithStats) => {
     if (!activeMember || busyId) return;
-    setBusyId(restaurant.id);
+    setBusyId(`up-${restaurant.id}`);
     try {
       const res = await fetch(`/api/restaurants/${restaurant.id}/upvote`, {
         method: "POST",
@@ -89,7 +164,7 @@ export function QueueTab({
         onDataUpdated(
           json.data,
           json.upvoted
-            ? `${activeMember.shortName} backed ${restaurant.name} for next conclave.`
+            ? `${activeMember.shortName} upvoted ${restaurant.name}.`
             : undefined
         );
       }
@@ -98,22 +173,38 @@ export function QueueTab({
     }
   };
 
+  const handleToggleBoost = async (restaurant: RestaurantWithStats) => {
+    if (!activeMember || busyId) return;
+    setBusyId(`boost-${restaurant.id}`);
+    try {
+      const res = await fetch(`/api/restaurants/${restaurant.id}/boost`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ memberId: activeMember.id }),
+      });
+      const json = await res.json();
+      if (res.ok && json.data) {
+        onBoostTriggered(json.data, restaurant, Boolean(json.boosted));
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleSpinWheel = () => {
-    if (spinning || queued.length === 0) return;
+    if (spinning || wheelCandidates.length === 0) return;
     setSpinning(true);
     setWinner(null);
 
-    // Build weighted or uniform ticket pool
     const pool: RestaurantWithStats[] = [];
-    for (const r of queued) {
-      const weight = weightByUpvotes ? Math.max(1, r.upvoteCount + 1) : 1;
+    for (const r of wheelCandidates) {
+      const weight = weightByPower ? Math.max(1, r.queuePower + 1) : 1;
       for (let i = 0; i < weight; i++) pool.push(r);
     }
     const chosen = pool[Math.floor(Math.random() * pool.length)];
-    const chosenIdx = queued.findIndex((r) => r.id === chosen.id);
+    const chosenIdx = wheelCandidates.findIndex((r) => r.id === chosen.id);
 
-    const sliceDeg = 360 / queued.length;
-    // Pointer sits at top (0deg). Slice i center is at i*sliceDeg + sliceDeg/2 clockwise.
+    const sliceDeg = 360 / wheelCandidates.length;
     const targetSliceCenter = chosenIdx * sliceDeg + sliceDeg / 2;
     const desiredFinalAngle = (360 - targetSliceCenter) % 360;
     const currentMod = wheelRotation % 360;
@@ -127,121 +218,279 @@ export function QueueTab({
     }, 3900);
   };
 
-  // Build SVG conic gradient string for the wheel
+  const runWoodyOracle = () => {
+    const pool = allQueued.filter((r) => {
+      if (woodyArea !== "all" && r.area !== woodyArea) return false;
+      if (woodyByobOnly && !r.isByob) return false;
+      return true;
+    });
+    if (pool.length === 0) {
+      setWoodyPick(null);
+      setWoodyLine(
+        "Whoa partner — no Sheffield spots match those filters! Widen your lasso."
+      );
+      return;
+    }
+    // Slightly favour boosted & upvoted spots
+    const weighted: RestaurantWithStats[] = [];
+    for (const r of pool) {
+      const tickets = Math.max(1, r.queuePower + 2);
+      for (let i = 0; i < tickets; i++) weighted.push(r);
+    }
+    const pick = weighted[Math.floor(Math.random() * weighted.length)];
+    setWoodyPick(pick);
+
+    if (pick.isByob) {
+      setWoodyLine(
+        `Saddle up, boys! ${pick.name} is BYOB — no £4.50 0% pint robberies on my watch!`
+      );
+    } else if (pick.boostCount > 0) {
+      setWoodyLine(
+        `Boost Bar™ energy detected on ${pick.name}! Get the popadoms ordered, partner.`
+      );
+    } else {
+      setWoodyLine(
+        `Reach for the naan! ${pick.name} in ${pick.area} is calling the Council tonight.`
+      );
+    }
+  };
+
   const wheelGradient = useMemo(() => {
-    if (queued.length === 0) return "#1B1B24";
-    const step = 360 / queued.length;
-    const stops = queued.map((_, idx) => {
+    if (wheelCandidates.length === 0) return "#1B1B24";
+    const step = 360 / wheelCandidates.length;
+    const stops = wheelCandidates.map((_, idx) => {
       const color = WHEEL_COLORS[idx % WHEEL_COLORS.length];
       return `${color} ${idx * step}deg ${(idx + 1) * step}deg`;
     });
     return `conic-gradient(${stops.join(", ")})`;
-  }, [queued]);
+  }, [wheelCandidates]);
 
   return (
-    <div className="space-y-4 pb-28">
-      {/* Shopping List Banner + Randomizer CTA */}
+    <div className="space-y-3.5 pb-28">
+      {/* Header Card + Boost Token Status + Tools */}
       <div className="cult-card rounded-3xl p-4 space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-[10px] font-display uppercase tracking-[0.24em] text-[#F59E0B] font-bold">
-              The Shopping List
+            <p className="text-[10px] font-display uppercase tracking-[0.22em] text-[#F59E0B] font-bold">
+              Sheffield Backlog · {allQueued.length} Unvisited
             </p>
             <h2 className="font-display text-xl font-extrabold text-[#F5EFE6] mt-0.5">
-              Unvisited Sheffield Targets
+              The Shopping List
             </h2>
-            <p className="text-xs text-[#A99D8C] mt-1">
-              Upvote spots to crown the #1 Next Target, or let the Wheel of
-              Spice decide.
-            </p>
           </div>
-          <span className="font-mono-num text-xs font-bold px-2.5 py-1 rounded-full bg-[#F59E0B]/15 border border-[#F59E0B]/35 text-[#F59E0B] shrink-0">
-            {queued.length} queued
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
-            disabled={queued.length === 0}
+            onClick={onOpenAddModal}
+            className="px-3 py-2 rounded-xl bg-white/8 hover:bg-white/12 border border-white/12 text-xs font-bold text-[#F5EFE6] flex items-center gap-1 shrink-0 active:scale-95 transition"
+          >
+            <Plus className="w-3.5 h-3.5 text-[#F59E0B]" />
+            Add Spot
+          </button>
+        </div>
+
+        {/* Active Boost Bar™ Status Pill */}
+        <div className="rounded-2xl bg-[#0D1426] border border-sky-400/30 px-3 py-2.5 flex items-center gap-2.5">
+          <img
+            src="/images/boost-bar.jpg"
+            alt="Boost Bar™ Token"
+            className="w-9 h-9 rounded-xl object-cover border border-sky-400/50 shrink-0"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-bold text-sky-200 flex items-center gap-1">
+              <Zap className="w-3 h-3 text-[#F59E0B]" />
+              Your Boost Bar™ Token (+3 Queue Power)
+            </p>
+            <p className="text-[11px] text-sky-200/75 truncate">
+              {myBoostedRest
+                ? `Currently boosting ${myBoostedRest.name} — tap any spot to move it.`
+                : "Ready to deploy! Tap ⚡ Boost on your #1 pick below."}
+            </p>
+          </div>
+        </div>
+
+        {/* Two Functional Randomizers: Wheel of Spice & Woody's Night-Out Oracle */}
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={allQueued.length === 0}
             onClick={() => {
               setWinner(null);
               setWheelOpen(true);
             }}
-            className="py-3 px-3 rounded-2xl bg-gradient-to-r from-[#F59E0B] to-[#D97706] text-[#0B0B0E] font-display font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-[0_6px_22px_rgba(245,158,11,0.35)] active:scale-[0.98] transition disabled:opacity-45"
+            className="py-2.5 px-3 rounded-2xl bg-gradient-to-r from-[#F59E0B] to-[#D97706] text-[#0B0B0E] font-display font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-[0_6px_18px_rgba(245,158,11,0.28)] active:scale-[0.98] transition disabled:opacity-45"
           >
             <Dices className="w-4 h-4" />
             Wheel of Spice
           </button>
+
           <button
             type="button"
-            onClick={onOpenAddModal}
-            className="py-3 px-3 rounded-2xl bg-[#1C1C26] border border-white/15 text-[#F5EFE6] font-bold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98] transition"
+            disabled={allQueued.length === 0}
+            onClick={() => {
+              setWoodyPick(null);
+              setWoodyLine("");
+              setWoodyOpen(true);
+            }}
+            className="py-2.5 px-3 rounded-2xl bg-[#1D1514] border border-[#F59E0B]/40 text-[#FDE68A] font-display font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-[0.98] transition disabled:opacity-45"
           >
-            <Plus className="w-4 h-4 text-[#F59E0B]" />
-            Nominate Spot
+            <img
+              src="/images/woody-liam-curry.jpg"
+              alt="Woody"
+              className="w-5 h-5 rounded-full object-cover border border-[#F59E0B]/60"
+            />
+            Ask Woody
           </button>
         </div>
       </div>
 
+      {/* Search & Filter Bar */}
+      <div className="space-y-2">
+        <div className="relative">
+          <Search className="w-4 h-4 text-[#8B8071] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search 20 Sheffield spots, dishes, postcodes..."
+            className="w-full rounded-2xl bg-[#14141C] border border-white/10 pl-10 pr-9 py-2.5 text-xs text-[#F5EFE6] placeholder:text-[#7D7366] outline-none focus:border-[#F59E0B]/60"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8B8071]"
+              aria-label="Clear search"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          {[
+            { id: "all", label: `All (${allQueued.length})` },
+            {
+              id: "boosted",
+              label: `⚡ Boosted (${allQueued.filter((r) => r.boostCount > 0).length})`,
+            },
+            {
+              id: "byob",
+              label: `🍺 BYOB (${allQueued.filter((r) => r.isByob).length})`,
+            },
+          ].map((chip) => (
+            <button
+              key={chip.id}
+              type="button"
+              onClick={() =>
+                setFilterMode(chip.id as "all" | "byob" | "boosted")
+              }
+              className={`whitespace-nowrap px-3 py-1.5 rounded-full text-[11px] font-bold border transition shrink-0 ${
+                filterMode === chip.id
+                  ? "bg-[#D9381E] border-[#F59E0B]/60 text-white"
+                  : "bg-[#14141C] border-white/10 text-[#A99D8C]"
+              }`}
+            >
+              {chip.label}
+            </button>
+          ))}
+
+          <select
+            value={areaFilter}
+            onChange={(e) => setAreaFilter(e.target.value)}
+            aria-label="Filter by Sheffield area"
+            className="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-[#14141C] border border-white/10 text-[#F5EFE6] outline-none shrink-0"
+          >
+            <option value="all">All Areas</option>
+            {areas.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
       {/* Queue List */}
-      {queued.length === 0 ? (
+      {filteredQueued.length === 0 ? (
         <div className="cult-card rounded-3xl p-8 text-center">
-          <Sparkles className="w-8 h-8 text-[#F59E0B] mx-auto mb-2" />
+          <Sparkles className="w-7 h-7 text-[#F59E0B] mx-auto mb-2" />
           <p className="font-display text-base font-bold text-[#F5EFE6]">
-            Every Target Conquered!
+            No Matching Targets
           </p>
           <p className="text-xs text-[#A99D8C] mt-1">
-            Nominate another Sheffield curry house to refill the Shopping List.
+            Clear your search or filters, or nominate a new Sheffield spot.
           </p>
         </div>
       ) : (
         <div className="space-y-3">
-          {queued.map((restaurant, idx) => {
-            const isTopTarget = idx === 0 && restaurant.upvoteCount > 0;
+          {filteredQueued.map((restaurant) => {
+            const isTopTarget = restaurant.id === topTargetId;
             const hasUpvoted = Boolean(
               activeMember &&
                 restaurant.upvoteMemberIds.includes(activeMember.id)
             );
-            const nominator = restaurant.nominatedById
-              ? memberMap.get(restaurant.nominatedById)
-              : null;
+            const hasMyBoost = Boolean(
+              activeMember &&
+                restaurant.boostMemberIds.includes(activeMember.id)
+            );
+            const boosters = restaurant.boostMemberIds
+              .map((id) => memberMap.get(id)?.shortName)
+              .filter(Boolean);
 
             return (
               <motion.article
                 key={restaurant.id}
                 layout
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
                 className={`rounded-3xl p-4 transition ${
                   isTopTarget
-                    ? "bg-gradient-to-br from-[#241C11] via-[#17161E] to-[#141419] border border-[#F59E0B]/55 shadow-[0_12px_32px_rgba(245,158,11,0.16)]"
+                    ? "bg-gradient-to-br from-[#231B11] via-[#171620] to-[#141419] border border-[#F59E0B]/55 shadow-[0_12px_32px_rgba(245,158,11,0.14)]"
+                    : restaurant.boostCount > 0
+                    ? "bg-gradient-to-br from-[#101A2E] via-[#151520] to-[#141419] border border-sky-400/40"
                     : "cult-card"
                 }`}
               >
                 <div className="flex items-start gap-3">
-                  {/* Live Upvote Button */}
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.88 }}
-                    disabled={busyId === restaurant.id}
-                    onClick={() => void handleToggleUpvote(restaurant)}
-                    className={`w-14 py-2.5 rounded-2xl border flex flex-col items-center justify-center shrink-0 transition ${
-                      hasUpvoted
-                        ? "bg-[#F59E0B]/20 border-[#F59E0B] text-[#F59E0B] shadow-[0_0_14px_rgba(245,158,11,0.3)]"
-                        : "bg-[#0D0D13] border-white/12 text-[#A99D8C] hover:border-[#F59E0B]/40"
-                    }`}
-                  >
-                    <ChevronUp className="w-5 h-5 -mb-0.5" />
-                    <span className="font-mono-num text-base font-extrabold leading-none">
-                      {restaurant.upvoteCount}
-                    </span>
-                    <span className="text-[9px] uppercase tracking-wider mt-0.5">
-                      {hasUpvoted ? "Voted" : "Vote"}
-                    </span>
-                  </motion.button>
+                  {/* Queue Power / Upvote Column */}
+                  <div className="flex flex-col gap-1.5 shrink-0">
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.88 }}
+                      disabled={busyId !== null}
+                      onClick={() => void handleToggleUpvote(restaurant)}
+                      className={`w-14 py-2 rounded-2xl border flex flex-col items-center justify-center transition ${
+                        hasUpvoted
+                          ? "bg-[#F59E0B]/20 border-[#F59E0B] text-[#F59E0B]"
+                          : "bg-[#0D0D13] border-white/12 text-[#A99D8C]"
+                      }`}
+                    >
+                      <ChevronUp className="w-4 h-4 -mb-0.5" />
+                      <span className="font-mono-num text-sm font-extrabold leading-none">
+                        {restaurant.queuePower}
+                      </span>
+                      <span className="text-[8px] uppercase tracking-wider mt-0.5">
+                        {hasUpvoted ? "Voted" : "Power"}
+                      </span>
+                    </motion.button>
 
-                  {/* Restaurant Details */}
+                    {/* Real Boost Bar™ +3 Power Button */}
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.88 }}
+                      disabled={busyId !== null}
+                      onClick={() => void handleToggleBoost(restaurant)}
+                      title="Deploy your Boost Bar™ (+3 Queue Power)"
+                      className={`w-14 py-1.5 rounded-xl border text-[9px] font-extrabold uppercase tracking-wider flex items-center justify-center gap-0.5 transition ${
+                        hasMyBoost
+                          ? "bg-sky-500 text-[#0B0B0E] border-sky-300 shadow-[0_0_14px_rgba(56,189,248,0.55)]"
+                          : "bg-sky-500/12 border-sky-400/35 text-sky-300 hover:bg-sky-500/22"
+                      }`}
+                    >
+                      <Zap className="w-3 h-3" />
+                      {hasMyBoost ? "ON" : "+3"}
+                    </motion.button>
+                  </div>
+
+                  {/* Details */}
                   <div
                     onClick={() => onSelectDossier(restaurant)}
                     className="flex-1 min-w-0 cursor-pointer"
@@ -250,6 +499,12 @@ export function QueueTab({
                       {isTopTarget && (
                         <span className="inline-flex items-center gap-1 text-[10px] font-display font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#F59E0B] text-[#0B0B0E]">
                           <Crown className="w-3 h-3" /> #1 Next Target
+                        </span>
+                      )}
+                      {boosters.length > 0 && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/45">
+                          <Zap className="w-3 h-3 text-[#F59E0B]" /> Boosted by{" "}
+                          {boosters.join(", ")}
                         </span>
                       )}
                       {restaurant.isByob && (
@@ -278,10 +533,11 @@ export function QueueTab({
 
                     <div className="flex items-center justify-between mt-2 text-[11px] text-[#8B8071]">
                       <span>
-                        Nominated by{" "}
-                        <strong className="text-[#C7BCAE]">
-                          {nominator?.name ?? "Council"}
-                        </strong>
+                        {restaurant.upvoteCount} vote
+                        {restaurant.upvoteCount === 1 ? "" : "s"}
+                        {restaurant.boostCount > 0
+                          ? ` · ${restaurant.boostCount} Boost Bar™`
+                          : ""}
                       </span>
                       {restaurant.upvoteMemberIds.length > 0 && (
                         <span>
@@ -294,15 +550,29 @@ export function QueueTab({
                   </div>
                 </div>
 
-                {/* Graduate to Visited CTA */}
-                <div className="mt-3.5 pt-3 border-t border-white/8">
+                {/* Action Footer: Summon Council + Share Invite */}
+                <div className="mt-3 pt-2.5 border-t border-white/8 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => onGraduateAndBallot(restaurant)}
-                    className="w-full py-2.5 px-3 rounded-2xl bg-[#D9381E]/18 hover:bg-[#D9381E]/28 border border-[#D9381E]/50 text-xs font-bold text-[#F5EFE6] flex items-center justify-center gap-1.5 active:scale-[0.98] transition"
+                    className="flex-1 py-2.5 px-3 rounded-2xl bg-[#D9381E]/18 hover:bg-[#D9381E]/28 border border-[#D9381E]/50 text-xs font-bold text-[#F5EFE6] flex items-center justify-center gap-1.5 active:scale-[0.98] transition"
                   >
-                    <Flame className="w-4 h-4 text-[#F59E0B]" />
-                    We Ate Here — Summon Council
+                    <Flame className="w-3.5 h-3.5 text-[#F59E0B]" />
+                    We Ate Here — Rate It
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onShareText(
+                        buildWhatsAppInvite(restaurant, activeMember?.name),
+                        `Invite for ${restaurant.name}`
+                      )
+                    }
+                    className="py-2.5 px-3 rounded-2xl bg-white/6 border border-white/10 text-xs font-semibold text-[#C7BCAE] hover:text-[#F5EFE6] flex items-center gap-1 active:scale-95 transition"
+                    title="Share curry night invite"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    Invite
                   </button>
                 </div>
               </motion.article>
@@ -311,27 +581,28 @@ export function QueueTab({
         </div>
       )}
 
-      {/* THE WHEEL OF SPICE MODAL */}
+      {/* === THE WHEEL OF SPICE MODAL === */}
       <AnimatePresence>
         {wheelOpen && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
             onClick={() => !spinning && setWheelOpen(false)}
-            className="fixed inset-0 z-[112] bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
+            className="fixed inset-0 z-[112] bg-black/86 backdrop-blur-md flex items-center justify-center p-4"
           >
             <motion.div
-              initial={{ scale: 0.9, y: 24, opacity: 0 }}
+              initial={{ scale: 0.92, y: 20, opacity: 0 }}
               animate={{ scale: 1, y: 0, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
+              exit={{ scale: 0.92, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-md rounded-3xl border border-[#F59E0B]/35 bg-[#121218] p-5 text-center shadow-2xl overflow-hidden"
             >
               <div className="flex items-center justify-between mb-3">
                 <div className="text-left">
                   <p className="text-[10px] font-display uppercase tracking-[0.22em] text-[#F59E0B] font-bold">
-                    Council Tie-Breaker
+                    Top {wheelCandidates.length} Contenders
                   </p>
                   <h3 className="font-display text-lg font-bold text-[#F5EFE6]">
                     The Wheel of Spice
@@ -348,28 +619,25 @@ export function QueueTab({
                 </button>
               </div>
 
-              {/* Weight by upvotes toggle */}
-              <div className="flex items-center justify-center gap-2 mb-4">
+              <div className="flex items-center justify-center mb-3">
                 <button
                   type="button"
                   disabled={spinning}
-                  onClick={() => setWeightByUpvotes(!weightByUpvotes)}
+                  onClick={() => setWeightByPower(!weightByPower)}
                   className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
-                    weightByUpvotes
+                    weightByPower
                       ? "bg-[#F59E0B]/20 border-[#F59E0B] text-[#FDE68A]"
                       : "bg-white/6 border-white/15 text-[#A99D8C]"
                   }`}
                 >
-                  {weightByUpvotes
-                    ? "⚖️ Weighted by Council Upvotes: ON"
+                  {weightByPower
+                    ? "⚡ Weighted by Votes + Boost Bars: ON"
                     : "🎲 Pure Equal Chaos Mode"}
                 </button>
               </div>
 
-              {/* Spinning Wheel */}
               <div className="relative w-64 h-64 mx-auto my-3">
-                {/* Pointer Arrow */}
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[12px] border-r-[12px] border-t-[20px] border-l-transparent border-r-transparent border-t-[#F59E0B] drop-shadow-[0_4px_10px_rgba(245,158,11,0.8)]" />
+                <div className="absolute -top-3 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[12px] border-r-[12px] border-t-[20px] border-l-transparent border-r-transparent border-t-[#F59E0B]" />
 
                 <motion.div
                   animate={{ rotate: wheelRotation }}
@@ -380,18 +648,17 @@ export function QueueTab({
                   style={{ background: wheelGradient }}
                   className="w-full h-full rounded-full border-4 border-[#F59E0B] shadow-[0_0_40px_rgba(217,56,30,0.45)] relative overflow-hidden"
                 >
-                  {queued.map((r, idx) => {
-                    const sliceDeg = 360 / queued.length;
+                  {wheelCandidates.map((r, idx) => {
+                    const sliceDeg = 360 / wheelCandidates.length;
                     const angle = idx * sliceDeg + sliceDeg / 2;
                     return (
                       <div
                         key={r.id}
-                        style={{
-                          transform: `rotate(${angle}deg)`,
-                        }}
+                        style={{ transform: `rotate(${angle}deg)` }}
                         className="absolute inset-0 flex items-start justify-center pt-5 pointer-events-none"
                       >
-                        <span className="text-[10px] font-extrabold text-[#F5EFE6] drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] max-w-[78px] truncate bg-black/35 px-1.5 py-0.5 rounded">
+                        <span className="text-[10px] font-extrabold text-[#F5EFE6] max-w-[74px] truncate bg-black/45 px-1.5 py-0.5 rounded">
+                          {r.boostCount > 0 ? "⚡" : ""}
                           {r.name}
                         </span>
                       </div>
@@ -399,8 +666,7 @@ export function QueueTab({
                   })}
                 </motion.div>
 
-                {/* Center Seal Hub */}
-                <div className="absolute inset-0 m-auto w-16 h-16 rounded-full border-2 border-[#F59E0B] bg-[#0B0B0E] overflow-hidden shadow-xl z-10 flex items-center justify-center">
+                <div className="absolute inset-0 m-auto w-16 h-16 rounded-full border-2 border-[#F59E0B] bg-[#0B0B0E] overflow-hidden shadow-xl z-10">
                   <img
                     src="/images/wax-seal.jpg"
                     alt="Hub Seal"
@@ -409,14 +675,13 @@ export function QueueTab({
                 </div>
               </div>
 
-              {/* Winner Reveal */}
               <AnimatePresence mode="wait">
                 {winner ? (
                   <motion.div
                     key={winner.id}
-                    initial={{ scale: 0.85, opacity: 0 }}
+                    initial={{ scale: 0.88, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
-                    className="mt-4 rounded-2xl bg-[#1D1512] border border-[#F59E0B]/55 p-3.5 space-y-2"
+                    className="mt-4 rounded-2xl bg-[#1D1512] border border-[#F59E0B]/55 p-3.5 space-y-2.5"
                   >
                     <p className="text-[10px] uppercase tracking-[0.2em] text-[#F59E0B] font-bold">
                       Destiny Has Spoken
@@ -426,8 +691,9 @@ export function QueueTab({
                     </h4>
                     <p className="text-xs text-[#B8AC99]">
                       {winner.area} · {winner.postcode}
+                      {winner.isByob ? " · BYOB" : ""}
                     </p>
-                    <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="grid grid-cols-3 gap-1.5 pt-1">
                       <button
                         type="button"
                         onClick={handleSpinWheel}
@@ -437,13 +703,25 @@ export function QueueTab({
                       </button>
                       <button
                         type="button"
+                        onClick={() =>
+                          onShareText(
+                            buildWhatsAppInvite(winner, activeMember?.name),
+                            `Wheel Winner: ${winner.name}`
+                          )
+                        }
+                        className="py-2.5 rounded-xl bg-emerald-600/25 border border-emerald-400/40 text-xs font-bold text-emerald-200"
+                      >
+                        Share
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => {
                           setWheelOpen(false);
                           onGraduateAndBallot(winner);
                         }}
                         className="py-2.5 rounded-xl bg-gradient-to-r from-[#D9381E] to-[#B91C1C] text-xs font-bold text-white"
                       >
-                        Summon Council
+                        Rate It
                       </button>
                     </div>
                   </motion.div>
@@ -462,6 +740,159 @@ export function QueueTab({
                   </motion.div>
                 )}
               </AnimatePresence>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* === SHERIFF WOODY LIAM'S NIGHT-OUT ORACLE MODAL === */}
+      <AnimatePresence>
+        {woodyOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            onClick={() => setWoodyOpen(false)}
+            className="fixed inset-0 z-[112] bg-black/86 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.92, y: 20, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.92, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl border border-[#F59E0B]/35 bg-[#121218] p-5 shadow-2xl space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <motion.img
+                    animate={
+                      woodyPick
+                        ? { rotate: [-4, 4, -2, 0], scale: [1, 1.07, 1] }
+                        : {}
+                    }
+                    transition={{ duration: 0.6 }}
+                    src="/images/woody-liam-curry.jpg"
+                    alt="Sheriff Woody Liam"
+                    className="w-12 h-12 rounded-2xl object-cover border-2 border-[#F59E0B]/60"
+                  />
+                  <div>
+                    <p className="text-[10px] font-display uppercase tracking-[0.2em] text-[#F59E0B] font-bold">
+                      Sheriff Woody Liam
+                    </p>
+                    <h3 className="font-display text-lg font-bold text-[#F5EFE6]">
+                      Night-Out Curry Oracle
+                    </h3>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWoodyOpen(false)}
+                  className="p-2 rounded-xl bg-white/8 text-[#A99D8C]"
+                  aria-label="Close Woody Oracle"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Quick Night-Out Filters */}
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] uppercase tracking-wider text-[#A99D8C] block mb-1">
+                    Sheffield Area
+                  </label>
+                  <select
+                    value={woodyArea}
+                    onChange={(e) => setWoodyArea(e.target.value)}
+                    className="w-full rounded-xl bg-[#0B0B0E] border border-white/15 px-3 py-2 text-xs text-[#F5EFE6] outline-none"
+                  >
+                    <option value="all">Anywhere in Sheffield</option>
+                    {areas.map((a) => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-col justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setWoodyByobOnly(!woodyByobOnly)}
+                    className={`w-full py-2 px-3 rounded-xl border text-xs font-bold transition ${
+                      woodyByobOnly
+                        ? "bg-emerald-500/20 border-emerald-400 text-emerald-300"
+                        : "bg-[#0B0B0E] border-white/15 text-[#A99D8C]"
+                    }`}
+                  >
+                    {woodyByobOnly ? "🍺 BYOB Only: ON" : "🍺 BYOB Only: OFF"}
+                  </button>
+                </div>
+              </div>
+
+              {woodyPick ? (
+                <motion.div
+                  key={woodyPick.id}
+                  initial={{ scale: 0.94, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  className="rounded-2xl bg-[#1A1412] border border-[#F59E0B]/45 p-4 space-y-2.5"
+                >
+                  <p className="text-xs italic text-[#FDE68A] leading-relaxed">
+                    &ldquo;{woodyLine}&rdquo;
+                  </p>
+                  <div className="pt-2 border-t border-white/8">
+                    <h4 className="font-display text-xl font-extrabold text-[#F5EFE6]">
+                      {woodyPick.name}
+                    </h4>
+                    <p className="text-xs text-[#A99D8C] mt-0.5">
+                      {woodyPick.address}
+                    </p>
+                    {woodyPick.signatureDish && (
+                      <p className="text-xs text-[#D5C9B8] mt-1.5">
+                        🍛 {woodyPick.signatureDish}
+                      </p>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onShareText(
+                          buildWhatsAppInvite(woodyPick, activeMember?.name),
+                          `Woody's Pick: ${woodyPick.name}`
+                        )
+                      }
+                      className="py-2.5 rounded-xl bg-emerald-600/25 border border-emerald-400/40 text-xs font-bold text-emerald-200 flex items-center justify-center gap-1.5"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      Share to Chat
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWoodyOpen(false);
+                        onGraduateAndBallot(woodyPick);
+                      }}
+                      className="py-2.5 rounded-xl bg-gradient-to-r from-[#D9381E] to-[#B91C1C] text-xs font-bold text-white"
+                    >
+                      We&apos;re Going!
+                    </button>
+                  </div>
+                </motion.div>
+              ) : (
+                woodyLine && (
+                  <p className="text-xs text-amber-300 text-center">
+                    {woodyLine}
+                  </p>
+                )
+              )}
+
+              <button
+                type="button"
+                onClick={runWoodyOracle}
+                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#F59E0B] to-[#D9381E] text-[#0B0B0E] font-display font-extrabold uppercase tracking-wider text-sm active:scale-[0.98] transition"
+              >
+                {woodyPick ? "Draw Another Spot" : "Let Sheriff Woody Pick"}
+              </button>
             </motion.div>
           </motion.div>
         )}

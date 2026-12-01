@@ -187,8 +187,8 @@ input[type="range"].cult-slider::-moz-range-thumb {
 }
 
 .cult-pin-queued {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   border-radius: 9999px;
   background: radial-gradient(circle at 30% 30%, #fbbf24, #b45309);
   border: 2px solid #f5efe6;
@@ -197,8 +197,39 @@ input[type="range"].cult-slider::-moz-range-thumb {
   align-items: center;
   justify-content: center;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   animation: pinPulseGold 2.6s infinite;
+  cursor: pointer;
+}
+
+@keyframes pinPulseBoost {
+  0% {
+    transform: scale(0.96);
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.8);
+  }
+  70% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 16px rgba(56, 189, 248, 0);
+  }
+  100% {
+    transform: scale(0.96);
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0);
+  }
+}
+
+.cult-pin-boosted {
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 30% 30%, #38bdf8, #1d4ed8);
+  border: 2.5px solid #fbbf24;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 15px;
+  animation: pinPulseBoost 2s infinite;
   cursor: pointer;
 }
 

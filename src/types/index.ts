@@ -7,6 +7,7 @@ export interface MemberPublic {
   isWoody: boolean;
   accentColor: string;
   hasPin: boolean;
+  boostedRestaurantId: string | null;
 }
 
 export interface BallotRecord {
@@ -61,6 +62,9 @@ export interface RestaurantWithStats extends RestaurantRecord {
   ballots: BallotRecord[];
   upvoteMemberIds: string[];
   upvoteCount: number;
+  boostMemberIds: string[];
+  boostCount: number;
+  queuePower: number; // upvoteCount + boostCount * 3
   stats: {
     overallAverage: number | null;
     ballotsCast: number;

@@ -9,7 +9,6 @@ import {
   Map as MapIcon,
   RefreshCw,
   Trophy,
-  Zap,
 } from "lucide-react";
 import { LeaderboardTab } from "./LeaderboardTab";
 import { QueueTab } from "./QueueTab";
@@ -35,7 +34,6 @@ import type {
 type NavTab = "leaderboard" | "queue" | "map" | "stats";
 
 const STORAGE_MEMBER_KEY = "curry-conglomerate-active-member";
-const STORAGE_BOOST_KEY = "curry-conglomerate-boost-count";
 
 export function CurryConglomerateApp({
   initialData,
@@ -57,14 +55,12 @@ export function CurryConglomerateApp({
   const [dossierId, setDossierId] = useState<string | null>(null);
   const [ballotRestId, setBallotRestId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [boostCount, setBoostCount] = useState(1);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [celebration, setCelebration] = useState<CelebrationPayload | null>(
     null
   );
 
-  // Restore saved Council identity & Boost Bar counter from localStorage
   useEffect(() => {
     try {
       const savedId = window.localStorage.getItem(STORAGE_MEMBER_KEY);
@@ -72,10 +68,6 @@ export function CurryConglomerateApp({
         setActiveMemberId(savedId);
       } else {
         setIdentityModalOpen(true);
-      }
-      const savedBoost = Number(window.localStorage.getItem(STORAGE_BOOST_KEY));
-      if (Number.isFinite(savedBoost) && savedBoost > 0) {
-        setBoostCount(savedBoost);
       }
     } catch {
       setIdentityModalOpen(true);
@@ -124,6 +116,26 @@ export function CurryConglomerateApp({
     []
   );
 
+  const handleShareText = async (text: string, label: string) => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.share) {
+        await navigator.share({ title: label, text });
+        return;
+      }
+      if (typeof navigator !== "undefined" && navigator.clipboard) {
+        await navigator.clipboard.writeText(text);
+        pushToast(
+          "Copied for Group Chat!",
+          `${label} copied — paste straight into WhatsApp.`,
+          "gold"
+        );
+        return;
+      }
+    } catch {
+      // User cancelled native share sheet or clipboard unavailable
+    }
+  };
+
   const refreshLive = async () => {
     setRefreshing(true);
     try {
@@ -132,7 +144,7 @@ export function CurryConglomerateApp({
         const next: AppBootstrapPayload = await res.json();
         setData(next);
         pushToast(
-          "Archives Synced",
+          "Council Synced",
           pickLoreQuote("ginger_beer", "How did the finer beer taste?"),
           "gold"
         );
@@ -152,43 +164,33 @@ export function CurryConglomerateApp({
     }
     const chosen = data.members.find((m) => m.id === memberId);
     if (chosen) {
+      pushToast(`Welcome, ${chosen.name}`, chosen.nickname, "gold");
+    }
+  };
+
+  const handleBoostTriggered = (
+    nextData: AppBootstrapPayload,
+    restaurant: RestaurantWithStats,
+    boosted: boolean
+  ) => {
+    setData(nextData);
+    if (boosted) {
+      setCelebration({
+        type: "boost_bar",
+        headline: `${restaurant.name} BOOSTED!`,
+        badgeText: `+3 Queue Power · ${activeMember?.shortName ?? "Council"}'s Boost Bar™`,
+        subline: pickLoreQuote(
+          "boost_bar",
+          "Boost Bar™ deployed — +3 Queue Power locked in!"
+        ),
+      });
+    } else {
       pushToast(
-        `Welcome, ${chosen.name}`,
-        chosen.nickname,
-        chosen.isWoody ? "crimson" : "gold"
+        "Boost Bar™ Recalled",
+        `Your +3 Boost Bar™ token is ready to deploy on another Sheffield spot.`,
+        "boost"
       );
     }
-  };
-
-  const handleTriggerBoostBar = () => {
-    const nextCount = boostCount + 1;
-    setBoostCount(nextCount);
-    try {
-      window.localStorage.setItem(STORAGE_BOOST_KEY, String(nextCount));
-    } catch {
-      // ignore
-    }
-    const quote = pickLoreQuote(
-      "boost_bar",
-      "Emergency Boost Bar™ deployed — glucose levels stabilized."
-    );
-    setCelebration({
-      type: "boost_bar",
-      headline: "BOOST BAR™ DEPLOYED",
-      subline: quote,
-    });
-  };
-
-  const handleTriggerWoody = () => {
-    const quote = pickLoreQuote(
-      "woody",
-      "There's a snake in my balti! — Sheriff Woody Liam"
-    );
-    setCelebration({
-      type: "woody_feast",
-      headline: "Sheriff Woody Liam",
-      subline: quote,
-    });
   };
 
   const handleGraduateAndBallot = async (restaurant: RestaurantWithStats) => {
@@ -207,7 +209,7 @@ export function CurryConglomerateApp({
       setBallotRestId(restaurant.id);
       pushToast(
         `Council Summoned for ${restaurant.name}!`,
-        "Cast your 8-category ballot now.",
+        "Cast your 8-category ballot now (any Boost Bars™ used here were refunded).",
         "crimson"
       );
     }
@@ -219,7 +221,6 @@ export function CurryConglomerateApp({
     restaurantName: string,
     triggers: { noWipes: boolean; zeroBeerCrime: boolean; gingerBeer: boolean }
   ) => {
-    // Check if this restaurant is now #1 overall
     const prevTopScore = Math.max(
       0,
       ...data.restaurants
@@ -259,15 +260,31 @@ export function CurryConglomerateApp({
       );
     }
 
+    // Dynamic ballot-aware Woody Liam reaction!
+    let woodyReaction: string;
+    if (triggers.noWipes) {
+      woodyReaction =
+        '"No hot wipes?! Reach for the sky — that\'s a certified After Care crime, partner!"';
+    } else if (triggers.zeroBeerCrime) {
+      woodyReaction =
+        '"£4+ for a 0% pint?! Highway robbery on Sheffield soil — noted in the archives!"';
+    } else if (savedAverage >= 8.5) {
+      woodyReaction =
+        '"Yeehaw! Best balti this side of Ecclesall Road — Sheriff Woody salutes!"';
+    } else if (savedAverage < 5.5) {
+      woodyReaction = `"There's a snake in this balti... brutal ${savedAverage.toFixed(
+        1
+      )} verdict sealed."`;
+    } else {
+      woodyReaction = `"Solid feast sealed by ${
+        activeMember?.name ?? "the Council"
+      }. ${pickLoreQuote("ginger_beer", "What about the ginger beer?")}"`;
+    }
+
     setCelebration({
       type: isNewTop ? "top_score" : "ballot",
       headline: restaurantName,
-      subline: isNewTop
-        ? `Sheriff Woody Liam salutes a new Sheffield contender! ${pickLoreQuote(
-            "ginger_beer",
-            "How did the finer beer taste?"
-          )}`
-        : `${activeMember?.name ?? "Council member"}'s ballot is sealed in crimson wax.`,
+      subline: woodyReaction,
       score: savedAverage,
     });
   };
@@ -290,7 +307,7 @@ export function CurryConglomerateApp({
       setActiveTab("queue");
       pushToast(
         `${created.name} Added to Shopping List`,
-        "Rally the Council to upvote it to #1!",
+        "Rally the Council or drop a Boost Bar™ on it!",
         "gold"
       );
     }
@@ -306,14 +323,13 @@ export function CurryConglomerateApp({
   return (
     <div className="min-h-[100dvh] bg-[#0B0B0E] cult-bg-glow text-[#F5EFE6]">
       <div className="mx-auto max-w-lg min-h-[100dvh] flex flex-col relative">
-        {/* Sticky Top Header */}
+        {/* Sleek, Uncluttered Top Header */}
         <header className="sticky top-0 z-40 pt-safe px-3.5 pb-3 bg-[#0B0B0E]/92 backdrop-blur-xl border-b border-[#F59E0B]/15">
           <div className="flex items-center justify-between gap-2">
-            {/* Brand Seal */}
             <button
               type="button"
               onClick={() => setActiveTab("leaderboard")}
-              className="flex items-center gap-2 min-w-0 text-left"
+              className="flex items-center gap-2.5 min-w-0 text-left"
             >
               <img
                 src="/images/wax-seal.jpg"
@@ -321,28 +337,16 @@ export function CurryConglomerateApp({
                 className="w-9 h-9 rounded-xl border border-[#F59E0B]/45 object-cover shrink-0 shadow-[0_0_16px_rgba(217,56,30,0.4)]"
               />
               <div className="min-w-0">
-                <h1 className="font-display text-[13px] sm:text-base font-extrabold tracking-tight text-[#F5EFE6] leading-tight">
+                <h1 className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[#F5EFE6] leading-tight">
                   Curry Conglomerate
                 </h1>
-                <p className="text-[9px] uppercase tracking-[0.16em] text-[#F59E0B] font-semibold mt-0.5">
+                <p className="text-[9px] uppercase tracking-[0.18em] text-[#F59E0B] font-semibold mt-0.5">
                   Sheffield Council
                 </p>
               </div>
             </button>
 
-            {/* Right Controls: Boost Bar™ + Refresh + Identity Switcher */}
-            <div className="flex items-center gap-1 shrink-0">
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.88 }}
-                onClick={handleTriggerBoostBar}
-                title="Deploy Emergency Boost Bar™"
-                className="p-2 rounded-xl bg-sky-500/15 border border-sky-400/35 text-sky-300 hover:bg-sky-500/25 transition"
-                aria-label="Boost Bar animation"
-              >
-                <Zap className="w-3.5 h-3.5" />
-              </motion.button>
-
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => void refreshLive()}
@@ -352,20 +356,22 @@ export function CurryConglomerateApp({
                 aria-label="Sync data"
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-[#F59E0B]" : ""}`}
+                  className={`w-4 h-4 ${
+                    refreshing ? "animate-spin text-[#F59E0B]" : ""
+                  }`}
                 />
               </button>
 
               <button
                 type="button"
                 onClick={() => setIdentityModalOpen(true)}
-                className="flex items-center gap-1 pl-2 pr-2 py-1.5 rounded-xl bg-[#181822] border border-[#F59E0B]/30 text-xs font-bold text-[#F5EFE6] active:scale-95 transition"
+                className="flex items-center gap-1.5 pl-2.5 pr-2.5 py-1.5 rounded-xl bg-[#181822] border border-[#F59E0B]/30 text-xs font-bold text-[#F5EFE6] active:scale-95 transition"
               >
                 <span>{activeMember?.avatarEmoji ?? "👤"}</span>
-                <span className="max-w-[56px] truncate">
+                <span className="max-w-[68px] truncate">
                   {activeMember?.shortName ?? "Seat"}
                 </span>
-                <ChevronDown className="w-3 h-3 text-[#F59E0B]" />
+                <ChevronDown className="w-3.5 h-3.5 text-[#F59E0B]" />
               </button>
             </div>
           </div>
@@ -376,10 +382,10 @@ export function CurryConglomerateApp({
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
-              initial={{ opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.2 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
             >
               {activeTab === "leaderboard" && (
                 <LeaderboardTab
@@ -397,7 +403,6 @@ export function CurryConglomerateApp({
                   onOpenAddVisited={() =>
                     setAddModalState({ open: true, defaultStatus: "visited" })
                   }
-                  onTriggerWoody={handleTriggerWoody}
                 />
               )}
 
@@ -410,11 +415,13 @@ export function CurryConglomerateApp({
                     setData(next);
                     if (msg) pushToast(msg, undefined, "gold");
                   }}
+                  onBoostTriggered={handleBoostTriggered}
                   onSelectDossier={(r) => setDossierId(r.id)}
                   onGraduateAndBallot={(r) => void handleGraduateAndBallot(r)}
                   onOpenAddModal={() =>
                     setAddModalState({ open: true, defaultStatus: "queued" })
                   }
+                  onShareText={(txt, lbl) => void handleShareText(txt, lbl)}
                 />
               )}
 
@@ -436,9 +443,6 @@ export function CurryConglomerateApp({
                 <StatsTab
                   restaurants={data.restaurants}
                   members={data.members}
-                  boostCount={boostCount}
-                  onTriggerBoostBar={handleTriggerBoostBar}
-                  onTriggerWoody={handleTriggerWoody}
                   onOpenRoster={() => setRosterOpen(true)}
                   onOpenLoreEditor={() => setLoreOpen(true)}
                   onSelectDossier={(r) => setDossierId(r.id)}
@@ -448,7 +452,7 @@ export function CurryConglomerateApp({
           </AnimatePresence>
         </main>
 
-        {/* Crisp 4-Tab Thumb-Friendly Mobile Bottom Navigation */}
+        {/* Crisp 4-Tab Mobile Bottom Navigation */}
         <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-50 px-3 pb-safe pt-2 bg-gradient-to-t from-[#0B0B0E] via-[#0B0B0E]/96 to-transparent">
           <div className="grid grid-cols-4 gap-1 rounded-2xl bg-[#14141C]/95 backdrop-blur-xl border border-[#F59E0B]/22 p-1.5 shadow-[0_-8px_32px_rgba(0,0,0,0.85)]">
             {navItems.map((item) => {
@@ -491,7 +495,7 @@ export function CurryConglomerateApp({
         </nav>
       </div>
 
-      {/* Modals, Drawers & Celebration Overlays */}
+      {/* Modals & Drawers */}
       <IdentityPickerModal
         open={identityReady && identityModalOpen}
         canDismiss={Boolean(activeMemberId)}
@@ -546,6 +550,7 @@ export function CurryConglomerateApp({
           }
         }}
         onGraduate={(r) => void handleGraduateAndBallot(r)}
+        onShareText={(txt, lbl) => void handleShareText(txt, lbl)}
       />
 
       <BallotDrawer
@@ -563,7 +568,6 @@ export function CurryConglomerateApp({
         }
         celebration={celebration}
         onCloseCelebration={() => setCelebration(null)}
-        boostCount={boostCount}
       />
     </div>
   );

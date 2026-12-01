@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "./schema";
 import {
   SEED_BALLOTS,
+  SEED_BOOSTS,
   SEED_LORE,
   SEED_MEMBERS,
   SEED_RESTAURANTS,
@@ -70,6 +71,15 @@ async function seed() {
         .onConflictDoNothing({ target: schema.upvotes.id });
     }
     console.log(`✅ Seeded ${SEED_UPVOTES.length} queue upvotes.`);
+
+    // 4b. Seed Boost Bar™ tokens
+    for (const boost of SEED_BOOSTS) {
+      await db
+        .insert(schema.boosts)
+        .values(boost)
+        .onConflictDoNothing({ target: schema.boosts.memberId });
+    }
+    console.log(`✅ Seeded ${SEED_BOOSTS.length} active Boost Bar™ token.`);
 
     // 5. Seed Sacred Texts / In-Jokes
     for (const lore of SEED_LORE) {

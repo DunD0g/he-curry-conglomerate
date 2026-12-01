@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo } from "react";
-import { motion } from "framer-motion";
 import {
   AlertTriangle,
   Award,
@@ -11,7 +10,6 @@ import {
   Crown,
   Flame,
   Shield,
-  Sparkles,
   Users,
   Zap,
 } from "lucide-react";
@@ -25,9 +23,6 @@ import type { MemberPublic, RestaurantWithStats } from "@/types";
 interface StatsTabProps {
   restaurants: RestaurantWithStats[];
   members: MemberPublic[];
-  boostCount: number;
-  onTriggerBoostBar: () => void;
-  onTriggerWoody: () => void;
   onOpenRoster: () => void;
   onOpenLoreEditor: () => void;
   onSelectDossier: (r: RestaurantWithStats) => void;
@@ -36,9 +31,6 @@ interface StatsTabProps {
 export function StatsTab({
   restaurants,
   members,
-  boostCount,
-  onTriggerBoostBar,
-  onTriggerWoody,
   onOpenRoster,
   onOpenLoreEditor,
   onSelectDossier,
@@ -48,6 +40,11 @@ export function StatsTab({
       restaurants.filter(
         (r) => r.status === "visited" && r.stats.ballotsCast > 0
       ),
+    [restaurants]
+  );
+
+  const restMap = useMemo(
+    () => new Map(restaurants.map((r) => [r.id, r])),
     [restaurants]
   );
 
@@ -94,6 +91,9 @@ export function StatsTab({
       const nominations = restaurants.filter(
         (r) => r.nominatedById === member.id
       ).length;
+      const boostedRest = member.boostedRestaurantId
+        ? restMap.get(member.boostedRestaurantId) ?? null
+        : null;
 
       if (mine.length === 0) {
         return {
@@ -102,6 +102,7 @@ export function StatsTab({
           avgGiven: null as number | null,
           strictestCategory: "Awaiting First Ballot",
           nominations,
+          boostedRest,
         };
       }
 
@@ -127,13 +128,14 @@ export function StatsTab({
         avgGiven,
         strictestCategory: strictestLabel,
         nominations,
+        boostedRest,
       };
     });
-  }, [members, restaurants]);
+  }, [members, restaurants, restMap]);
 
   return (
     <div className="space-y-4 pb-28">
-      {/* Settings & Lore Quick Actions */}
+      {/* Council Controls: Roster & Sacred Texts */}
       <div className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
@@ -145,7 +147,7 @@ export function StatsTab({
             Council Roster
           </p>
           <p className="text-[11px] text-[#A99D8C] mt-0.5">
-            Edit nicknames & 4-digit PINs
+            Nicknames, titles & PIN locks
           </p>
         </button>
 
@@ -159,62 +161,9 @@ export function StatsTab({
             Sacred Texts
           </p>
           <p className="text-[11px] text-[#A99D8C] mt-0.5">
-            Add & toggle in-jokes & toasts
+            Manage in-jokes & reactions
           </p>
         </button>
-      </div>
-
-      {/* Secret Syndicate Relics: Boost Bar™ & Sheriff Woody Liam */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <motion.button
-          type="button"
-          whileTap={{ scale: 0.95 }}
-          onClick={onTriggerBoostBar}
-          className="rounded-3xl border border-sky-400/40 bg-gradient-to-br from-[#0F1E3A] via-[#131624] to-[#121218] p-3.5 text-left relative overflow-hidden shadow-[0_10px_28px_rgba(37,99,235,0.22)]"
-        >
-          <div className="flex items-center justify-between mb-2">
-            <img
-              src="/images/boost-bar.jpg"
-              alt="Boost Bar™"
-              className="w-12 h-12 rounded-2xl object-cover border border-sky-400/50"
-            />
-            <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/35">
-              x{boostCount}
-            </span>
-          </div>
-          <p className="font-display text-xs font-extrabold text-sky-200 flex items-center gap-1">
-            <Zap className="w-3.5 h-3.5 text-[#F59E0B]" />
-            BOOST BAR™
-          </p>
-          <p className="text-[10px] text-sky-200/75 mt-0.5 leading-snug">
-            Deploy emergency glucose drop animation
-          </p>
-        </motion.button>
-
-        <motion.button
-          type="button"
-          whileTap={{ scale: 0.95 }}
-          onClick={onTriggerWoody}
-          className="rounded-3xl border border-[#F59E0B]/40 bg-gradient-to-br from-[#2A1710] via-[#191418] to-[#121218] p-3.5 text-left relative overflow-hidden shadow-[0_10px_28px_rgba(217,56,30,0.22)]"
-        >
-          <div className="flex items-center justify-between mb-2">
-            <img
-              src="/images/woody-liam-curry.jpg"
-              alt="Sheriff Woody Liam"
-              className="w-12 h-12 rounded-2xl object-cover border border-[#F59E0B]/55"
-            />
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F59E0B]/20 text-[#FDE68A]">
-              LIVE
-            </span>
-          </div>
-          <p className="font-display text-xs font-extrabold text-[#FDE68A] flex items-center gap-1">
-            <Sparkles className="w-3.5 h-3.5 text-[#D9381E]" />
-            Sheriff Woody
-          </p>
-          <p className="text-[10px] text-[#C7BCAE] mt-0.5 leading-snug">
-            Summon Liam&apos;s curry feast animation
-          </p>
-        </motion.button>
       </div>
 
       {/* Hall of Fame Champions */}
@@ -232,7 +181,6 @@ export function StatsTab({
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
-          {/* Supreme Leader */}
           <button
             type="button"
             disabled={!champions.overallBest}
@@ -253,7 +201,6 @@ export function StatsTab({
             </p>
           </button>
 
-          {/* Best Popadoms */}
           <button
             type="button"
             disabled={!champions.bestPopadoms}
@@ -276,7 +223,6 @@ export function StatsTab({
             </p>
           </button>
 
-          {/* Best Value (£/point) */}
           <button
             type="button"
             disabled={!champions.bestValue}
@@ -299,7 +245,6 @@ export function StatsTab({
             </p>
           </button>
 
-          {/* Worst 0% Beer Rip-Off */}
           <button
             type="button"
             disabled={!champions.worstZeroBeer}
@@ -333,7 +278,8 @@ export function StatsTab({
             No-Wipes Hall of Shame
           </h3>
           <span className="font-mono-num text-xs font-bold text-red-300">
-            {champions.noWipesShame.length} offenders
+            {champions.noWipesShame.length} offender
+            {champions.noWipesShame.length === 1 ? "" : "s"}
           </span>
         </div>
 
@@ -365,7 +311,7 @@ export function StatsTab({
         )}
       </div>
 
-      {/* Individual Council Member Dossiers */}
+      {/* Individual Council Member Dossiers (including live Boost Bar™ allocation!) */}
       <div className="cult-card rounded-3xl p-4 space-y-3">
         <div className="flex items-center gap-2">
           <Shield className="w-5 h-5 text-[#F59E0B]" />
@@ -374,7 +320,7 @@ export function StatsTab({
               The 5 Council Seats
             </p>
             <h2 className="font-display text-lg font-bold text-[#F5EFE6]">
-              Member Scoring Profiles
+              Member Profiles & Boost Bars™
             </h2>
           </div>
         </div>
@@ -387,10 +333,11 @@ export function StatsTab({
               avgGiven,
               strictestCategory,
               nominations,
+              boostedRest,
             }) => (
               <div
                 key={member.id}
-                className="rounded-2xl bg-[#16161F] border border-white/8 p-3.5 flex items-center gap-3"
+                className="rounded-2xl bg-[#16161F] border border-white/8 p-3.5 flex items-start gap-3"
               >
                 {member.isWoody ? (
                   <img
@@ -425,6 +372,25 @@ export function StatsTab({
                     <span className="truncate">
                       Strictest: {strictestCategory}
                     </span>
+                  </div>
+
+                  {/* Live Boost Bar™ Allocation */}
+                  <div className="mt-2 pt-2 border-t border-white/6 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-sky-300 font-semibold flex items-center gap-1">
+                      <Zap className="w-3 h-3 text-[#F59E0B]" />
+                      Boost Bar™:
+                    </span>
+                    {boostedRest ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectDossier(boostedRest)}
+                        className="font-bold text-sky-200 underline decoration-sky-400/50 truncate"
+                      >
+                        {boostedRest.name} (+3)
+                      </button>
+                    ) : (
+                      <span className="text-[#7D7366]">Unused in Queue</span>
+                    )}
                   </div>
                 </div>
               </div>

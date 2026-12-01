@@ -9,6 +9,7 @@ import {
   Flame,
   MapPin,
   Scale,
+  Share2,
   Sparkles,
   Trophy,
   Utensils,
@@ -25,6 +26,7 @@ interface RestaurantDossierModalProps {
   onClose: () => void;
   onOpenBallot: (restaurant: RestaurantWithStats) => void;
   onGraduate?: (restaurant: RestaurantWithStats) => void;
+  onShareText?: (text: string, label: string) => void;
 }
 
 export function RestaurantDossierModal({
@@ -34,6 +36,7 @@ export function RestaurantDossierModal({
   onClose,
   onOpenBallot,
   onGraduate,
+  onShareText,
 }: RestaurantDossierModalProps) {
   if (!restaurant) return null;
 
@@ -415,16 +418,45 @@ export function RestaurantDossierModal({
           </div>
 
           {/* Sticky Action Footer */}
-          <div className="p-4 pb-safe border-t border-white/10 bg-[#14141C]">
+          <div className="p-4 pb-safe border-t border-white/10 bg-[#14141C] flex items-center gap-2">
             {restaurant.status === "visited" ? (
-              <button
-                type="button"
-                onClick={() => onOpenBallot(restaurant)}
-                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#D9381E] to-[#B91C1C] text-[#F5EFE6] font-display font-bold uppercase tracking-wider text-sm shadow-[0_8px_24px_rgba(217,56,30,0.4)] active:scale-[0.98] transition flex items-center justify-center gap-2"
-              >
-                <Sparkles className="w-4 h-4 text-[#FDE68A]" />
-                {myBallot ? "Edit My Council Ballot" : "Cast My Council Ballot"}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenBallot(restaurant)}
+                  className="flex-1 py-3.5 rounded-2xl bg-gradient-to-r from-[#D9381E] to-[#B91C1C] text-[#F5EFE6] font-display font-bold uppercase tracking-wider text-sm shadow-[0_8px_24px_rgba(217,56,30,0.4)] active:scale-[0.98] transition flex items-center justify-center gap-2"
+                >
+                  <Sparkles className="w-4 h-4 text-[#FDE68A]" />
+                  {myBallot ? "Edit My Ballot" : "Cast My Ballot"}
+                </button>
+                {onShareText && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const summary = `🌶️ THE CURRY CONGLOMERATE VERDICT\n*${restaurant.name}* (${restaurant.area})\n⭐ Score: ${
+                        stats.overallAverage !== null
+                          ? `${stats.overallAverage.toFixed(2)}/10`
+                          : "Unrated"
+                      } (${stats.ballotsCast}/${stats.totalCouncil} ballots)\n${
+                        stats.avgPricePerPerson !== null
+                          ? `💷 £${stats.avgPricePerPerson.toFixed(0)} pp`
+                          : ""
+                      }${
+                        stats.noWipesViolations > 0 ? " · ❌ NO WIPES" : ""
+                      }${
+                        stats.avgZeroBeerPrice !== null
+                          ? ` · 🍺 0%: £${stats.avgZeroBeerPrice.toFixed(2)}`
+                          : ""
+                      }`;
+                      onShareText(summary, `${restaurant.name} Verdict`);
+                    }}
+                    className="py-3.5 px-4 rounded-2xl bg-white/8 border border-white/15 text-[#F5EFE6] text-xs font-bold flex items-center gap-1.5"
+                    aria-label="Share verdict"
+                  >
+                    <Share2 className="w-4 h-4 text-[#F59E0B]" />
+                  </button>
+                )}
+              </>
             ) : (
               <button
                 type="button"

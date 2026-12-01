@@ -11,10 +11,11 @@ export interface ToastItem {
 }
 
 export interface CelebrationPayload {
-  type: "ballot" | "top_score" | "boost_bar" | "woody_feast";
+  type: "ballot" | "top_score" | "boost_bar";
   headline: string;
   subline: string;
   score?: number | null;
+  badgeText?: string;
 }
 
 interface EffectsOverlayProps {
@@ -22,7 +23,6 @@ interface EffectsOverlayProps {
   onDismissToast: (id: string) => void;
   celebration: CelebrationPayload | null;
   onCloseCelebration: () => void;
-  boostCount: number;
 }
 
 const SPICE_PARTICLES = Array.from({ length: 24 }, (_, i) => ({
@@ -30,12 +30,7 @@ const SPICE_PARTICLES = Array.from({ length: 24 }, (_, i) => ({
   angle: (i / 24) * Math.PI * 2,
   distance: 95 + (i % 4) * 42,
   size: 6 + (i % 3) * 4,
-  color:
-    i % 3 === 0
-      ? "#F59E0B"
-      : i % 3 === 1
-      ? "#D9381E"
-      : "#FDE68A",
+  color: i % 3 === 0 ? "#F59E0B" : i % 3 === 1 ? "#D9381E" : "#FDE68A",
   delay: (i % 5) * 0.04,
 }));
 
@@ -52,7 +47,6 @@ export function EffectsOverlay({
   onDismissToast,
   celebration,
   onCloseCelebration,
-  boostCount,
 }: EffectsOverlayProps) {
   return (
     <>
@@ -109,23 +103,24 @@ export function EffectsOverlay({
         </AnimatePresence>
       </div>
 
-      {/* Fullscreen Celebrations: Woody Liam Curry Feast & Boost Bar™ Drop */}
+      {/* Functional Celebrations: Boost Bar™ Queue Super-Charge & Sheriff Woody Ballot Seal */}
       <AnimatePresence>
         {celebration && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
             onClick={onCloseCelebration}
-            className="fixed inset-0 z-[130] bg-black/82 backdrop-blur-md flex items-center justify-center p-5"
+            className="fixed inset-0 z-[130] bg-black/86 backdrop-blur-md flex items-center justify-center p-5"
           >
             <motion.div
-              initial={{ scale: 0.72, y: 36, opacity: 0 }}
+              initial={{ scale: 0.8, y: 24, opacity: 0 }}
               animate={{ scale: 1, y: 0, opacity: 1 }}
-              exit={{ scale: 0.82, y: 24, opacity: 0 }}
-              transition={{ type: "spring", stiffness: 320, damping: 22 }}
+              exit={{ scale: 0.88, y: 18, opacity: 0 }}
+              transition={{ type: "spring", stiffness: 360, damping: 24 }}
               onClick={(e) => e.stopPropagation()}
-              className="relative w-full max-w-sm rounded-3xl border border-[#F59E0B]/35 bg-[#121218] p-6 text-center shadow-[0_25px_80px_rgba(0,0,0,0.9)] overflow-hidden"
+              className="relative w-full max-w-sm rounded-3xl border border-[#F59E0B]/35 bg-[#121218] p-6 text-center shadow-[0_25px_80px_rgba(0,0,0,0.92)] overflow-hidden"
             >
               {/* Particle Burst */}
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
@@ -144,7 +139,7 @@ export function EffectsOverlay({
                           duration: 1.15,
                           delay: p.delay,
                           repeat: Infinity,
-                          repeatDelay: 0.6,
+                          repeatDelay: 0.5,
                         }}
                         className="absolute w-2.5 h-2.5 rounded-full"
                         style={{
@@ -180,14 +175,14 @@ export function EffectsOverlay({
               </div>
 
               {celebration.type === "boost_bar" ? (
-                /* BOOST BAR™ HYPER-DROP ANIMATION */
+                /* REAL BOOST BAR™ (+3 QUEUE POWER) ANIMATION */
                 <div className="relative z-10 flex flex-col items-center">
                   <motion.div
-                    initial={{ rotate: -22, scale: 0.4, y: -70 }}
+                    initial={{ rotate: -20, scale: 0.45, y: -55 }}
                     animate={{
-                      rotate: [-8, 6, -4, 0],
-                      scale: [1, 1.07, 1],
-                      y: [0, -8, 0],
+                      rotate: [-6, 5, -3, 0],
+                      scale: [1, 1.06, 1],
+                      y: [0, -7, 0],
                     }}
                     transition={{
                       duration: 1.8,
@@ -195,59 +190,30 @@ export function EffectsOverlay({
                       repeatType: "mirror",
                       ease: "easeInOut",
                     }}
-                    className="relative w-44 h-44 rounded-3xl overflow-hidden border-2 border-sky-400/70 shadow-[0_0_40px_rgba(56,189,248,0.45)] mb-4"
+                    className="relative w-40 h-40 rounded-3xl overflow-hidden border-2 border-sky-400/75 shadow-[0_0_40px_rgba(56,189,248,0.45)] mb-4"
                   >
                     <img
                       src="/images/boost-bar.jpg"
-                      alt="Sacred Boost Bar™"
+                      alt="Boost Bar™ Power-Up"
                       className="w-full h-full object-cover"
                     />
                   </motion.div>
 
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[11px] font-bold uppercase tracking-widest mb-2">
-                    <Zap className="w-3.5 h-3.5" /> Official Boost Bar™ Protocol
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/45 text-sky-300 text-[11px] font-bold uppercase tracking-widest mb-2">
+                    <Zap className="w-3.5 h-3.5 text-[#F59E0B]" />
+                    {celebration.badgeText ?? "+3 Queue Power Locked In"}
                   </span>
-                  <h3 className="font-display text-2xl font-bold text-[#F5EFE6] tracking-wide">
+                  <h3 className="font-display text-2xl font-bold text-[#F5EFE6]">
                     {celebration.headline}
                   </h3>
                   <p className="text-sm text-[#B8AC99] mt-1.5 leading-relaxed">
                     {celebration.subline}
                   </p>
-
-                  {/* Animated Glucose Recovery Bar */}
-                  <div className="w-full mt-4 bg-[#0B0B0E] rounded-2xl p-3 border border-sky-400/25">
-                    <div className="flex items-center justify-between text-[11px] uppercase tracking-wider mb-1.5">
-                      <span className="text-sky-300 font-semibold">
-                        Conglomerate Boost Level
-                      </span>
-                      <span className="font-mono-num text-[#F59E0B] font-bold">
-                        100% BOOSTED (#{boostCount})
-                      </span>
-                    </div>
-                    <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden">
-                      <motion.div
-                        initial={{ width: "0%" }}
-                        animate={{ width: "100%" }}
-                        transition={{ duration: 0.9, ease: "easeOut" }}
-                        className="h-full rounded-full bg-gradient-to-r from-sky-500 via-blue-400 to-[#F59E0B]"
-                      />
-                    </div>
-                  </div>
                 </div>
               ) : (
-                /* WOODY LIAM EATING CURRY CELEBRATION ANIMATION */
+                /* SHERIFF WOODY LIAM DYNAMIC BALLOT VERDICT ANIMATION */
                 <div className="relative z-10 flex flex-col items-center">
                   <div className="relative mb-4">
-                    {/* Animated Steam Wisps */}
-                    <motion.div
-                      animate={{ y: [-2, -16, -2], opacity: [0.3, 0.85, 0.3] }}
-                      transition={{ duration: 2.1, repeat: Infinity }}
-                      className="absolute -top-3 left-1/2 -translate-x-1/2 text-lg pointer-events-none"
-                    >
-                      🌶️ ✨ 🍛
-                    </motion.div>
-
-                    {/* Woody Liam animated eating bob & chew */}
                     <motion.div
                       animate={{
                         y: [0, -7, 0, -4, 0],
@@ -259,23 +225,22 @@ export function EffectsOverlay({
                         repeat: Infinity,
                         ease: "easeInOut",
                       }}
-                      className="w-44 h-44 rounded-3xl overflow-hidden border-2 border-[#F59E0B]/70 shadow-[0_0_40px_rgba(217,56,30,0.45)]"
+                      className="w-40 h-40 rounded-3xl overflow-hidden border-2 border-[#F59E0B]/70 shadow-[0_0_38px_rgba(217,56,30,0.45)]"
                     >
                       <img
                         src="/images/woody-liam-curry.jpg"
-                        alt="Sheriff Woody Liam eating curry"
+                        alt="Sheriff Woody Liam Verdict"
                         className="w-full h-full object-cover"
                       />
                     </motion.div>
 
-                    {/* Wax Seal Stamp Slam */}
                     {celebration.score !== undefined &&
                       celebration.score !== null && (
                         <motion.div
-                          initial={{ scale: 2.6, rotate: -25, opacity: 0 }}
+                          initial={{ scale: 2.4, rotate: -22, opacity: 0 }}
                           animate={{ scale: 1, rotate: -8, opacity: 1 }}
                           transition={{
-                            delay: 0.25,
+                            delay: 0.2,
                             type: "spring",
                             stiffness: 420,
                             damping: 18,
@@ -294,10 +259,8 @@ export function EffectsOverlay({
 
                   <span className="text-[11px] font-display uppercase tracking-[0.22em] text-[#F59E0B] font-bold mb-1">
                     {celebration.type === "top_score"
-                      ? "New Supreme Leader Crowned"
-                      : celebration.type === "woody_feast"
-                      ? "Sheriff Woody Approves"
-                      : "Council Wax Seal Applied"}
+                      ? "New Sheffield #1 Crowned"
+                      : "Sheriff Woody's Ballot Reaction"}
                   </span>
                   <h3 className="font-display text-2xl font-bold text-[#F5EFE6]">
                     {celebration.headline}
@@ -313,7 +276,7 @@ export function EffectsOverlay({
                 onClick={onCloseCelebration}
                 className="relative z-10 mt-5 w-full py-3 rounded-2xl bg-gradient-to-r from-[#D9381E] to-[#B91C1C] text-[#F5EFE6] font-semibold text-sm tracking-wide shadow-lg active:scale-[0.98] transition"
               >
-                Return to Council Chambers
+                Continue
               </button>
             </motion.div>
           </motion.div>

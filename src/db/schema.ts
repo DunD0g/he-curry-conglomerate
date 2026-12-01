@@ -98,11 +98,22 @@ export const upvotes = pgTable(
   ]
 );
 
+// Each of the 5 Council members holds ONE active Boost Bar™ token (+3 queue weight!)
+export const boosts = pgTable("boosts", {
+  memberId: text("member_id")
+    .primaryKey()
+    .references(() => members.id, { onDelete: "cascade" }),
+  restaurantId: text("restaurant_id")
+    .notNull()
+    .references(() => restaurants.id, { onDelete: "cascade" }),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 export const loreEntries = pgTable("lore_entries", {
   id: text("id").primaryKey(),
   quote: text("quote").notNull(),
-  category: text("category").notNull().default("toast"), // "toast" | "loading" | "empty_state" | "reaction" | "decree"
-  triggerTag: text("trigger_tag").notNull().default("general"), // "general" | "no_wipes" | "zero_beer" | "ginger_beer" | "high_score" | "boost_bar" | "woody"
+  category: text("category").notNull().default("toast"),
+  triggerTag: text("trigger_tag").notNull().default("general"),
   authorMemberId: text("author_member_id").references(() => members.id, {
     onDelete: "set null",
   }),

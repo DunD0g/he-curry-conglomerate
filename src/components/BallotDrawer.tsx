@@ -66,6 +66,9 @@ export function BallotDrawer({
   const [scores, setScores] = useState<Record<CategoryKey, number>>(DEFAULT_SCORES);
   const [pricePerPerson, setPricePerPerson] = useState<string>("40");
   const [priceManualOverride, setPriceManualOverride] = useState(false);
+  const [showBillSplit, setShowBillSplit] = useState(false);
+  const [totalBill, setTotalBill] = useState("");
+  const [splitDiners, setSplitDiners] = useState("5");
   const [hotWipesProvided, setHotWipesProvided] = useState<boolean | null>(true);
   const [mintsProvided, setMintsProvided] = useState(true);
   const [afterCareNote, setAfterCareNote] = useState("");
@@ -355,31 +358,102 @@ export function BallotDrawer({
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between text-[11px] text-[#9E9384]">
+                        <div className="flex items-center justify-between text-[11px] text-[#9E9384] gap-2">
                           <span>
-                            Benchmark: £30=9 · £40=6 · £45=5 →{" "}
+                            £30=9 · £40=6 · £45=5 →{" "}
                             <strong className="text-[#F59E0B] font-mono-num">
                               {autoPriceScore.toFixed(1)}/10
                             </strong>
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const nextOverride = !priceManualOverride;
-                              setPriceManualOverride(nextOverride);
-                              if (!nextOverride) {
-                                updateScore("price", autoPriceScore);
-                              }
-                            }}
-                            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase tracking-wider border ${
-                              priceManualOverride
-                                ? "bg-[#D9381E]/25 border-[#D9381E] text-[#FCA5A5]"
-                                : "bg-white/5 border-white/15 text-[#A99D8C]"
-                            }`}
-                          >
-                            {priceManualOverride ? "Manual ON" : "Override"}
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setShowBillSplit(!showBillSplit)}
+                              className="px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase tracking-wider border bg-white/5 border-white/15 text-[#FDE68A]"
+                            >
+                              Split Bill
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextOverride = !priceManualOverride;
+                                setPriceManualOverride(nextOverride);
+                                if (!nextOverride) {
+                                  updateScore("price", autoPriceScore);
+                                }
+                              }}
+                              className={`px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase tracking-wider border ${
+                                priceManualOverride
+                                  ? "bg-[#D9381E]/25 border-[#D9381E] text-[#FCA5A5]"
+                                  : "bg-white/5 border-white/15 text-[#A99D8C]"
+                              }`}
+                            >
+                              {priceManualOverride ? "Manual ON" : "Override"}
+                            </button>
+                          </div>
                         </div>
+
+                        {showBillSplit && (
+                          <div className="pt-2 border-t border-white/8 grid grid-cols-3 gap-2 items-end">
+                            <div>
+                              <label className="text-[10px] text-[#8B8071] block mb-0.5">
+                                Total Bill (£)
+                              </label>
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                value={totalBill}
+                                onChange={(e) => {
+                                  setTotalBill(e.target.value);
+                                  const t = Number(e.target.value);
+                                  const n = Math.max(1, Number(splitDiners) || 5);
+                                  if (Number.isFinite(t) && t > 0) {
+                                    const per = Math.round((t / n) * 2) / 2;
+                                    setPricePerPerson(String(per));
+                                    if (!priceManualOverride) {
+                                      updateScore("price", calculatePriceScore(per));
+                                    }
+                                  }
+                                }}
+                                placeholder="200"
+                                className="w-full rounded-lg bg-[#191924] border border-white/15 px-2.5 py-1.5 text-xs font-mono-num text-[#F5EFE6] outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-[#8B8071] block mb-0.5">
+                                Diners
+                              </label>
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                min="1"
+                                max="12"
+                                value={splitDiners}
+                                onChange={(e) => {
+                                  setSplitDiners(e.target.value);
+                                  const t = Number(totalBill);
+                                  const n = Math.max(1, Number(e.target.value) || 5);
+                                  if (Number.isFinite(t) && t > 0) {
+                                    const per = Math.round((t / n) * 2) / 2;
+                                    setPricePerPerson(String(per));
+                                    if (!priceManualOverride) {
+                                      updateScore("price", calculatePriceScore(per));
+                                    }
+                                  }
+                                }}
+                                className="w-full rounded-lg bg-[#191924] border border-white/15 px-2.5 py-1.5 text-xs font-mono-num text-[#F5EFE6] outline-none"
+                              />
+                            </div>
+                            <div className="text-right pb-1.5">
+                              <span className="text-[10px] text-[#8B8071] block">
+                                Per Person
+                              </span>
+                              <span className="font-mono-num text-xs font-bold text-[#F59E0B]">
+                                £{pricePerPerson || "—"}
+                              </span>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
 

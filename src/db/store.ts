@@ -5,6 +5,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb, isDatabaseConfigured, schema } from "./index";
 import {
   SEED_BALLOTS,
+  SEED_BOOSTS,
   SEED_LORE,
   SEED_MEMBERS,
   SEED_RESTAURANTS,
@@ -29,13 +30,14 @@ export function hashPin(pin: string): string {
 
 interface LocalVaultData {
   members: Array<
-    MemberPublic & {
+    Omit<MemberPublic, "boostedRestaurantId"> & {
       pinHash: string | null;
     }
   >;
   restaurants: RestaurantRecord[];
   ballots: BallotRecord[];
   upvotes: Array<{ id: string; restaurantId: string; memberId: string }>;
+  boosts: Array<{ memberId: string; restaurantId: string }>;
   lore: LoreEntryRecord[];
 }
 
@@ -64,6 +66,7 @@ function createInitialVault(): LocalVaultData {
       updatedAt: now,
     })),
     upvotes: [...SEED_UPVOTES],
+    boosts: [...SEED_BOOSTS],
     lore: SEED_LORE.map((l) => ({
       ...l,
       category: l.category as LoreEntryRecord["category"],
@@ -80,7 +83,28 @@ function readLocalVault(): LocalVaultData {
       return initial;
     }
     const raw = fs.readFileSync(LOCAL_VAULT_PATH, "utf-8");
-    return JSON.parse(raw) as LocalVaultData;
+    const parsed = JSON.parse(raw) as Partial<LocalVaultData>;
+    const vault: LocalVaultData = {
+      members: parsed.members ?? createInitialVault().members,
+      restaurants: parsed.restaurants ?? [],
+      ballots: parsed.ballots ?? [],
+      upvotes: parsed.upvotes ?? [],
+      boosts: parsed.boosts ?? [...SEED_BOOSTS],
+      lore: parsed.lore ?? createInitialVault().lore,
+    };
+
+    // Non-destructively merge any newly added Sheffield curry houses
+    let dirty = false;
+    const existingIds = new Set(vault.restaurants.map((r) => r.id));
+    const now = new Date().toISOString();
+    for (const seedRest of SEED_RESTAURANTS) {
+      if (!existingIds.has(seedRest.id)) {
+        vault.restaurants.push({ ...seedRest, createdAt: now });
+        dirty = true;
+      }
+    }
+    if (dirty) writeLocalVault(vault);
+    return vault;
   } catch {
     return createInitialVault();
   }
@@ -94,16 +118,17 @@ function writeLocalVault(data: LocalVaultData): void {
     }
     fs.writeFileSync(LOCAL_VAULT_PATH, JSON.stringify(data, null, 2), "utf-8");
   } catch {
-    // Ignore write failure on read-only serverless FS if ever reached without DATABASE_URL
+    // Safe no-op on read-only FS
   }
 }
 
 function assembleBootstrap(
   storageMode: "neon-postgres" | "local-vault",
-  members: MemberPublic[],
+  members: Omit<MemberPublic, "boostedRestaurantId">[],
   restaurants: RestaurantRecord[],
   ballots: BallotRecord[],
   upvotes: Array<{ restaurantId: string; memberId: string }>,
+  boosts: Array<{ restaurantId: string; memberId: string }>,
   lore: LoreEntryRecord[]
 ): AppBootstrapPayload {
   const ballotsByRest = new Map<string, BallotRecord[]>();
@@ -120,21 +145,39 @@ function assembleBootstrap(
     upvotesByRest.set(u.restaurantId, list);
   }
 
+  const boostsByRest = new Map<string, string[]>();
+  const boostByMember = new Map<string, string>();
+  for (const b of boosts) {
+    const list = boostsByRest.get(b.restaurantId) ?? [];
+    list.push(b.memberId);
+    boostsByRest.set(b.restaurantId, list);
+    boostByMember.set(b.memberId, b.restaurantId);
+  }
+
+  const fullMembers: MemberPublic[] = members.map((m) => ({
+    ...m,
+    boostedRestaurantId: boostByMember.get(m.id) ?? null,
+  }));
+
   const enriched: RestaurantWithStats[] = restaurants.map((r) => {
     const rBallots = ballotsByRest.get(r.id) ?? [];
     const rUpvotes = upvotesByRest.get(r.id) ?? [];
+    const rBoosts = boostsByRest.get(r.id) ?? [];
     return {
       ...r,
       ballots: rBallots,
       upvoteMemberIds: rUpvotes,
       upvoteCount: rUpvotes.length,
-      stats: computeRestaurantStats(rBallots, members),
+      boostMemberIds: rBoosts,
+      boostCount: rBoosts.length,
+      queuePower: rUpvotes.length + rBoosts.length * 3,
+      stats: computeRestaurantStats(rBallots, fullMembers),
     };
   });
 
   return {
     storageMode,
-    members,
+    members: fullMembers,
     restaurants: enriched,
     lore,
   };
@@ -149,7 +192,6 @@ async function ensureNeonInitialized(): Promise<void> {
   _neonInitPromise = (async () => {
     const db = getDb();
 
-    // Ensure tables exist idempotently (matches src/db/schema.ts)
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS members (
         id text PRIMARY KEY,
@@ -230,6 +272,14 @@ async function ensureNeonInitialized(): Promise<void> {
     `);
 
     await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS boosts (
+        member_id text PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+        restaurant_id text NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+
+    await db.execute(sql`
       CREATE TABLE IF NOT EXISTS lore_entries (
         id text PRIMARY KEY,
         quote text NOT NULL,
@@ -241,7 +291,7 @@ async function ensureNeonInitialized(): Promise<void> {
       );
     `);
 
-    // Auto-seed inaugural data if the Council vault is brand new
+    // 1. Seed initial members, ballots, upvotes, boosts, lore if brand new DB
     const existingMembers = await db
       .select({ id: schema.members.id })
       .from(schema.members)
@@ -272,11 +322,45 @@ async function ensureNeonInitialized(): Promise<void> {
           .values(u)
           .onConflictDoNothing({ target: schema.upvotes.id });
       }
+      for (const bo of SEED_BOOSTS) {
+        await db
+          .insert(schema.boosts)
+          .values(bo)
+          .onConflictDoNothing({ target: schema.boosts.memberId });
+      }
       for (const l of SEED_LORE) {
         await db
           .insert(schema.loreEntries)
           .values(l)
           .onConflictDoNothing({ target: schema.loreEntries.id });
+      }
+    } else {
+      // Non-destructively add newly expanded Sheffield curry houses to existing DBs
+      const existingRests = await db
+        .select({ id: schema.restaurants.id })
+        .from(schema.restaurants);
+      const existingSet = new Set(existingRests.map((r) => r.id));
+      for (const r of SEED_RESTAURANTS) {
+        if (!existingSet.has(r.id)) {
+          await db
+            .insert(schema.restaurants)
+            .values(r)
+            .onConflictDoNothing({ target: schema.restaurants.id });
+        }
+      }
+
+      // Seed Sam's default Boost Bar™ if nobody has used one yet
+      const existingBoosts = await db
+        .select({ memberId: schema.boosts.memberId })
+        .from(schema.boosts)
+        .limit(1);
+      if (existingBoosts.length === 0) {
+        for (const bo of SEED_BOOSTS) {
+          await db
+            .insert(schema.boosts)
+            .values(bo)
+            .onConflictDoNothing({ target: schema.boosts.memberId });
+        }
       }
     }
   })().catch((err) => {
@@ -295,7 +379,7 @@ async function getReadyDb() {
 export async function getBootstrapData(): Promise<AppBootstrapPayload> {
   if (!isDatabaseConfigured()) {
     const vault = readLocalVault();
-    const publicMembers: MemberPublic[] = vault.members.map((m) => ({
+    const publicMembers = vault.members.map((m) => ({
       id: m.id,
       name: m.name,
       shortName: m.shortName,
@@ -311,12 +395,13 @@ export async function getBootstrapData(): Promise<AppBootstrapPayload> {
       vault.restaurants,
       vault.ballots,
       vault.upvotes,
+      vault.boosts,
       vault.lore
     );
   }
 
   const db = await getReadyDb();
-  const [memberRows, restRows, ballotRows, upvoteRows, loreRows] =
+  const [memberRows, restRows, ballotRows, upvoteRows, boostRows, loreRows] =
     await Promise.all([
       db.select().from(schema.members),
       db
@@ -325,15 +410,15 @@ export async function getBootstrapData(): Promise<AppBootstrapPayload> {
         .orderBy(desc(schema.restaurants.createdAt)),
       db.select().from(schema.ballots),
       db.select().from(schema.upvotes),
+      db.select().from(schema.boosts),
       db
         .select()
         .from(schema.loreEntries)
         .orderBy(desc(schema.loreEntries.createdAt)),
     ]);
 
-  // Preserve canonical 5-seat order
   const seatOrder = new Map(SEED_MEMBERS.map((m, idx) => [m.id, idx]));
-  const publicMembers: MemberPublic[] = memberRows
+  const publicMembers = memberRows
     .sort((a, b) => (seatOrder.get(a.id) ?? 99) - (seatOrder.get(b.id) ?? 99))
     .map((m) => ({
       id: m.id,
@@ -402,6 +487,7 @@ export async function getBootstrapData(): Promise<AppBootstrapPayload> {
     restaurants,
     ballots,
     upvoteRows,
+    boostRows,
     lore
   );
 }
@@ -434,7 +520,7 @@ export async function updateMemberProfile(input: {
   memberId: string;
   nickname?: string;
   avatarEmoji?: string;
-  pin?: string | null; // null clears PIN, 4-digit string sets PIN, undefined leaves unchanged
+  pin?: string | null;
   currentPin?: string;
 }): Promise<{ ok: boolean; error?: string }> {
   if (!isDatabaseConfigured()) {
@@ -448,7 +534,10 @@ export async function updateMemberProfile(input: {
           return { ok: false, error: "Incorrect current PIN" };
         }
       } else if (member.pinHash && !input.currentPin) {
-        return { ok: false, error: "Current PIN required to change or remove lock" };
+        return {
+          ok: false,
+          error: "Current PIN required to change or remove lock",
+        };
       }
       member.pinHash = input.pin ? hashPin(input.pin) : null;
       member.hasPin = Boolean(member.pinHash);
@@ -593,6 +682,8 @@ export async function graduateRestaurant(
     if (!rest) return false;
     rest.status = "visited";
     rest.visitDate = dateStr;
+    // Refund Boost Bar™ tokens placed on this restaurant once conquered!
+    vault.boosts = vault.boosts.filter((b) => b.restaurantId !== restaurantId);
     writeLocalVault(vault);
     return true;
   }
@@ -603,6 +694,13 @@ export async function graduateRestaurant(
     .set({ status: "visited", visitDate: dateStr })
     .where(eq(schema.restaurants.id, restaurantId))
     .returning({ id: schema.restaurants.id });
+
+  if (updated.length > 0) {
+    // Refund Boost Bar™ tokens placed on this restaurant once conquered!
+    await db
+      .delete(schema.boosts)
+      .where(eq(schema.boosts.restaurantId, restaurantId));
+  }
   return updated.length > 0;
 }
 
@@ -659,6 +757,49 @@ export async function toggleUpvote(
   return { upvoted: true };
 }
 
+export async function toggleBoost(
+  restaurantId: string,
+  memberId: string
+): Promise<{ boosted: boolean; movedFromId: string | null }> {
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    const existing = vault.boosts.find((b) => b.memberId === memberId);
+    if (existing && existing.restaurantId === restaurantId) {
+      vault.boosts = vault.boosts.filter((b) => b.memberId !== memberId);
+      writeLocalVault(vault);
+      return { boosted: false, movedFromId: null };
+    }
+    const movedFromId = existing?.restaurantId ?? null;
+    vault.boosts = vault.boosts.filter((b) => b.memberId !== memberId);
+    vault.boosts.push({ memberId, restaurantId });
+    writeLocalVault(vault);
+    return { boosted: true, movedFromId };
+  }
+
+  const db = await getReadyDb();
+  const [existing] = await db
+    .select()
+    .from(schema.boosts)
+    .where(eq(schema.boosts.memberId, memberId))
+    .limit(1);
+
+  if (existing && existing.restaurantId === restaurantId) {
+    await db.delete(schema.boosts).where(eq(schema.boosts.memberId, memberId));
+    return { boosted: false, movedFromId: null };
+  }
+
+  const movedFromId = existing?.restaurantId ?? null;
+  await db
+    .insert(schema.boosts)
+    .values({ memberId, restaurantId, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: schema.boosts.memberId,
+      set: { restaurantId, updatedAt: new Date() },
+    });
+
+  return { boosted: true, movedFromId };
+}
+
 export async function upsertBallot(
   input: Omit<BallotRecord, "id" | "updatedAt">
 ): Promise<BallotRecord> {
@@ -678,7 +819,6 @@ export async function upsertBallot(
     } else {
       vault.ballots.push(record);
     }
-    // Ensure restaurant is marked visited
     const rest = vault.restaurants.find((r) => r.id === input.restaurantId);
     if (rest && rest.status !== "visited") {
       rest.status = "visited";
@@ -740,9 +880,7 @@ export async function upsertBallot(
 
   await db
     .update(schema.restaurants)
-    .set({
-      status: "visited",
-    })
+    .set({ status: "visited" })
     .where(eq(schema.restaurants.id, input.restaurantId));
 
   return record;
