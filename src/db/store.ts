@@ -15,10 +15,15 @@ import { computeRestaurantStats } from "@/lib/scoring";
 import type {
   AppBootstrapPayload,
   BallotRecord,
+  CommentRecord,
+  ConclavePlan,
+  DishRecord,
   LoreEntryRecord,
   MemberPublic,
+  PhotoRecord,
   RestaurantRecord,
   RestaurantWithStats,
+  RsvpStatus,
 } from "@/types";
 
 export function hashPin(pin: string): string {
@@ -26,6 +31,15 @@ export function hashPin(pin: string): string {
     .createHash("sha256")
     .update(`curry-conglomerate-v1::${pin}`)
     .digest("hex");
+}
+
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
 }
 
 interface LocalVaultData {
@@ -38,6 +52,10 @@ interface LocalVaultData {
   ballots: BallotRecord[];
   upvotes: Array<{ id: string; restaurantId: string; memberId: string }>;
   boosts: Array<{ memberId: string; restaurantId: string }>;
+  comments: CommentRecord[];
+  photos: PhotoRecord[];
+  dishes: DishRecord[];
+  conclave: ConclavePlan | null;
   lore: LoreEntryRecord[];
 }
 
@@ -67,6 +85,29 @@ function createInitialVault(): LocalVaultData {
     })),
     upvotes: [...SEED_UPVOTES],
     boosts: [...SEED_BOOSTS],
+    comments: [
+      {
+        id: "cmt-inaugural-1",
+        restaurantId: "urban-choola",
+        memberId: "liam-bagge",
+        body: "Starters slapped, no wipes was criminal, and £4.50 for a 0% nearly ended me.",
+        reactions: { "💀": ["luke", "sam"], "🍺": ["james"] },
+        createdAt: now,
+      },
+    ],
+    photos: [],
+    dishes: [
+      {
+        id: "dish-inaugural-1",
+        restaurantId: "urban-choola",
+        memberId: "liam-bagge",
+        dishName: "Tandoori Chicken Chaat",
+        verdict: "must_order",
+        note: "Carried the starter score to an 8.",
+        createdAt: now,
+      },
+    ],
+    conclave: null,
     lore: SEED_LORE.map((l) => ({
       ...l,
       category: l.category as LoreEntryRecord["category"],
@@ -84,16 +125,20 @@ function readLocalVault(): LocalVaultData {
     }
     const raw = fs.readFileSync(LOCAL_VAULT_PATH, "utf-8");
     const parsed = JSON.parse(raw) as Partial<LocalVaultData>;
+    const initial = createInitialVault();
     const vault: LocalVaultData = {
-      members: parsed.members ?? createInitialVault().members,
+      members: parsed.members ?? initial.members,
       restaurants: parsed.restaurants ?? [],
       ballots: parsed.ballots ?? [],
       upvotes: parsed.upvotes ?? [],
-      boosts: parsed.boosts ?? [...SEED_BOOSTS],
-      lore: parsed.lore ?? createInitialVault().lore,
+      boosts: parsed.boosts ?? initial.boosts,
+      comments: parsed.comments ?? initial.comments,
+      photos: parsed.photos ?? [],
+      dishes: parsed.dishes ?? initial.dishes,
+      conclave: parsed.conclave ?? null,
+      lore: parsed.lore ?? initial.lore,
     };
 
-    // Non-destructively merge any newly added Sheffield curry houses
     let dirty = false;
     const existingIds = new Set(vault.restaurants.map((r) => r.id));
     const now = new Date().toISOString();
@@ -129,6 +174,10 @@ function assembleBootstrap(
   ballots: BallotRecord[],
   upvotes: Array<{ restaurantId: string; memberId: string }>,
   boosts: Array<{ restaurantId: string; memberId: string }>,
+  comments: CommentRecord[],
+  photos: PhotoRecord[],
+  dishes: DishRecord[],
+  conclave: ConclavePlan | null,
   lore: LoreEntryRecord[]
 ): AppBootstrapPayload {
   const ballotsByRest = new Map<string, BallotRecord[]>();
@@ -136,6 +185,27 @@ function assembleBootstrap(
     const list = ballotsByRest.get(b.restaurantId) ?? [];
     list.push(b);
     ballotsByRest.set(b.restaurantId, list);
+  }
+
+  const commentsByRest = new Map<string, CommentRecord[]>();
+  for (const c of comments) {
+    const list = commentsByRest.get(c.restaurantId) ?? [];
+    list.push(c);
+    commentsByRest.set(c.restaurantId, list);
+  }
+
+  const photosByRest = new Map<string, PhotoRecord[]>();
+  for (const p of photos) {
+    const list = photosByRest.get(p.restaurantId) ?? [];
+    list.push(p);
+    photosByRest.set(p.restaurantId, list);
+  }
+
+  const dishesByRest = new Map<string, DishRecord[]>();
+  for (const d of dishes) {
+    const list = dishesByRest.get(d.restaurantId) ?? [];
+    list.push(d);
+    dishesByRest.set(d.restaurantId, list);
   }
 
   const upvotesByRest = new Map<string, string[]>();
@@ -166,6 +236,9 @@ function assembleBootstrap(
     return {
       ...r,
       ballots: rBallots,
+      comments: commentsByRest.get(r.id) ?? [],
+      photos: photosByRest.get(r.id) ?? [],
+      dishes: dishesByRest.get(r.id) ?? [],
       upvoteMemberIds: rUpvotes,
       upvoteCount: rUpvotes.length,
       boostMemberIds: rBoosts,
@@ -180,6 +253,7 @@ function assembleBootstrap(
     members: fullMembers,
     restaurants: enriched,
     lore,
+    conclave,
   };
 }
 
@@ -280,6 +354,53 @@ async function ensureNeonInitialized(): Promise<void> {
     `);
 
     await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS comments (
+        id text PRIMARY KEY,
+        restaurant_id text NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        member_id text NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        body text NOT NULL,
+        reactions_json text NOT NULL DEFAULT '{}',
+        created_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS photos (
+        id text PRIMARY KEY,
+        restaurant_id text NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        member_id text NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        data_url text NOT NULL,
+        caption text,
+        kind text NOT NULL DEFAULT 'group',
+        created_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS dishes (
+        id text PRIMARY KEY,
+        restaurant_id text NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        member_id text NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        dish_name text NOT NULL,
+        verdict text NOT NULL DEFAULT 'must_order',
+        note text,
+        created_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS conclave (
+        id text PRIMARY KEY,
+        restaurant_id text REFERENCES restaurants(id) ON DELETE SET NULL,
+        event_date text NOT NULL,
+        event_time text NOT NULL DEFAULT '19:30',
+        pre_drinks_note text,
+        rsvps_json text NOT NULL DEFAULT '{}',
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+
+    await db.execute(sql`
       CREATE TABLE IF NOT EXISTS lore_entries (
         id text PRIMARY KEY,
         quote text NOT NULL,
@@ -291,7 +412,6 @@ async function ensureNeonInitialized(): Promise<void> {
       );
     `);
 
-    // 1. Seed initial members, ballots, upvotes, boosts, lore if brand new DB
     const existingMembers = await db
       .select({ id: schema.members.id })
       .from(schema.members)
@@ -335,7 +455,6 @@ async function ensureNeonInitialized(): Promise<void> {
           .onConflictDoNothing({ target: schema.loreEntries.id });
       }
     } else {
-      // Non-destructively add newly expanded Sheffield curry houses to existing DBs
       const existingRests = await db
         .select({ id: schema.restaurants.id })
         .from(schema.restaurants);
@@ -348,20 +467,45 @@ async function ensureNeonInitialized(): Promise<void> {
             .onConflictDoNothing({ target: schema.restaurants.id });
         }
       }
+    }
 
-      // Seed Sam's default Boost Bar™ if nobody has used one yet
-      const existingBoosts = await db
-        .select({ memberId: schema.boosts.memberId })
-        .from(schema.boosts)
-        .limit(1);
-      if (existingBoosts.length === 0) {
-        for (const bo of SEED_BOOSTS) {
-          await db
-            .insert(schema.boosts)
-            .values(bo)
-            .onConflictDoNothing({ target: schema.boosts.memberId });
-        }
-      }
+    // Seed inaugural Urban Choola comment & dish once if tables are empty
+    const existingComments = await db
+      .select({ id: schema.comments.id })
+      .from(schema.comments)
+      .limit(1);
+    if (existingComments.length === 0) {
+      await db
+        .insert(schema.comments)
+        .values({
+          id: "cmt-inaugural-1",
+          restaurantId: "urban-choola",
+          memberId: "liam-bagge",
+          body: "Starters slapped, no wipes was criminal, and £4.50 for a 0% nearly ended me.",
+          reactionsJson: JSON.stringify({
+            "💀": ["luke", "sam"],
+            "🍺": ["james"],
+          }),
+        })
+        .onConflictDoNothing();
+    }
+
+    const existingDishes = await db
+      .select({ id: schema.dishes.id })
+      .from(schema.dishes)
+      .limit(1);
+    if (existingDishes.length === 0) {
+      await db
+        .insert(schema.dishes)
+        .values({
+          id: "dish-inaugural-1",
+          restaurantId: "urban-choola",
+          memberId: "liam-bagge",
+          dishName: "Tandoori Chicken Chaat",
+          verdict: "must_order",
+          note: "Carried the starter score to an 8.",
+        })
+        .onConflictDoNothing();
     }
   })().catch((err) => {
     _neonInitPromise = null;
@@ -396,26 +540,44 @@ export async function getBootstrapData(): Promise<AppBootstrapPayload> {
       vault.ballots,
       vault.upvotes,
       vault.boosts,
+      vault.comments,
+      vault.photos,
+      vault.dishes,
+      vault.conclave,
       vault.lore
     );
   }
 
   const db = await getReadyDb();
-  const [memberRows, restRows, ballotRows, upvoteRows, boostRows, loreRows] =
-    await Promise.all([
-      db.select().from(schema.members),
-      db
-        .select()
-        .from(schema.restaurants)
-        .orderBy(desc(schema.restaurants.createdAt)),
-      db.select().from(schema.ballots),
-      db.select().from(schema.upvotes),
-      db.select().from(schema.boosts),
-      db
-        .select()
-        .from(schema.loreEntries)
-        .orderBy(desc(schema.loreEntries.createdAt)),
-    ]);
+  const [
+    memberRows,
+    restRows,
+    ballotRows,
+    upvoteRows,
+    boostRows,
+    commentRows,
+    photoRows,
+    dishRows,
+    conclaveRows,
+    loreRows,
+  ] = await Promise.all([
+    db.select().from(schema.members),
+    db
+      .select()
+      .from(schema.restaurants)
+      .orderBy(desc(schema.restaurants.createdAt)),
+    db.select().from(schema.ballots),
+    db.select().from(schema.upvotes),
+    db.select().from(schema.boosts),
+    db.select().from(schema.comments).orderBy(desc(schema.comments.createdAt)),
+    db.select().from(schema.photos).orderBy(desc(schema.photos.createdAt)),
+    db.select().from(schema.dishes).orderBy(desc(schema.dishes.createdAt)),
+    db.select().from(schema.conclave).limit(1),
+    db
+      .select()
+      .from(schema.loreEntries)
+      .orderBy(desc(schema.loreEntries.createdAt)),
+  ]);
 
   const seatOrder = new Map(SEED_MEMBERS.map((m, idx) => [m.id, idx]));
   const publicMembers = memberRows
@@ -472,6 +634,50 @@ export async function getBootstrapData(): Promise<AppBootstrapPayload> {
     updatedAt: b.updatedAt?.toISOString(),
   }));
 
+  const comments: CommentRecord[] = commentRows.map((c) => ({
+    id: c.id,
+    restaurantId: c.restaurantId,
+    memberId: c.memberId,
+    body: c.body,
+    reactions: safeJsonParse<Record<string, string[]>>(c.reactionsJson, {}),
+    createdAt: c.createdAt?.toISOString() ?? new Date().toISOString(),
+  }));
+
+  const photos: PhotoRecord[] = photoRows.map((p) => ({
+    id: p.id,
+    restaurantId: p.restaurantId,
+    memberId: p.memberId,
+    dataUrl: p.dataUrl,
+    caption: p.caption,
+    kind: (p.kind as PhotoRecord["kind"]) || "group",
+    createdAt: p.createdAt?.toISOString() ?? new Date().toISOString(),
+  }));
+
+  const dishes: DishRecord[] = dishRows.map((d) => ({
+    id: d.id,
+    restaurantId: d.restaurantId,
+    memberId: d.memberId,
+    dishName: d.dishName,
+    verdict: (d.verdict as DishRecord["verdict"]) || "must_order",
+    note: d.note,
+    createdAt: d.createdAt?.toISOString() ?? new Date().toISOString(),
+  }));
+
+  const conclaveRow = conclaveRows[0];
+  const conclave: ConclavePlan | null = conclaveRow
+    ? {
+        id: conclaveRow.id,
+        restaurantId: conclaveRow.restaurantId,
+        eventDate: conclaveRow.eventDate,
+        eventTime: conclaveRow.eventTime,
+        preDrinksNote: conclaveRow.preDrinksNote,
+        rsvps: safeJsonParse<Record<string, RsvpStatus>>(
+          conclaveRow.rsvpsJson,
+          {}
+        ),
+      }
+    : null;
+
   const lore: LoreEntryRecord[] = loreRows.map((l) => ({
     id: l.id,
     quote: l.quote,
@@ -488,6 +694,10 @@ export async function getBootstrapData(): Promise<AppBootstrapPayload> {
     ballots,
     upvoteRows,
     boostRows,
+    comments,
+    photos,
+    dishes,
+    conclave,
     lore
   );
 }
@@ -682,7 +892,6 @@ export async function graduateRestaurant(
     if (!rest) return false;
     rest.status = "visited";
     rest.visitDate = dateStr;
-    // Refund Boost Bar™ tokens placed on this restaurant once conquered!
     vault.boosts = vault.boosts.filter((b) => b.restaurantId !== restaurantId);
     writeLocalVault(vault);
     return true;
@@ -696,7 +905,6 @@ export async function graduateRestaurant(
     .returning({ id: schema.restaurants.id });
 
   if (updated.length > 0) {
-    // Refund Boost Bar™ tokens placed on this restaurant once conquered!
     await db
       .delete(schema.boosts)
       .where(eq(schema.boosts.restaurantId, restaurantId));
@@ -886,6 +1094,316 @@ export async function upsertBallot(
   return record;
 }
 
+// === COMMENTS & EMOJI REACTIONS ===
+export async function addComment(input: {
+  restaurantId: string;
+  memberId: string;
+  body: string;
+}): Promise<CommentRecord> {
+  const record: CommentRecord = {
+    id: `cmt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    restaurantId: input.restaurantId,
+    memberId: input.memberId,
+    body: input.body.trim().slice(0, 600),
+    reactions: {},
+    createdAt: new Date().toISOString(),
+  };
+
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    vault.comments.unshift(record);
+    writeLocalVault(vault);
+    return record;
+  }
+
+  const db = await getReadyDb();
+  await db.insert(schema.comments).values({
+    id: record.id,
+    restaurantId: record.restaurantId,
+    memberId: record.memberId,
+    body: record.body,
+    reactionsJson: "{}",
+  });
+  return record;
+}
+
+export async function toggleCommentReaction(input: {
+  commentId: string;
+  memberId: string;
+  emoji: string;
+}): Promise<boolean> {
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    const c = vault.comments.find((x) => x.id === input.commentId);
+    if (!c) return false;
+    const list = new Set(c.reactions[input.emoji] ?? []);
+    if (list.has(input.memberId)) list.delete(input.memberId);
+    else list.add(input.memberId);
+    if (list.size === 0) delete c.reactions[input.emoji];
+    else c.reactions[input.emoji] = Array.from(list);
+    writeLocalVault(vault);
+    return true;
+  }
+
+  const db = await getReadyDb();
+  const [row] = await db
+    .select()
+    .from(schema.comments)
+    .where(eq(schema.comments.id, input.commentId))
+    .limit(1);
+  if (!row) return false;
+
+  const reactions = safeJsonParse<Record<string, string[]>>(
+    row.reactionsJson,
+    {}
+  );
+  const list = new Set(reactions[input.emoji] ?? []);
+  if (list.has(input.memberId)) list.delete(input.memberId);
+  else list.add(input.memberId);
+  if (list.size === 0) delete reactions[input.emoji];
+  else reactions[input.emoji] = Array.from(list);
+
+  await db
+    .update(schema.comments)
+    .set({ reactionsJson: JSON.stringify(reactions) })
+    .where(eq(schema.comments.id, input.commentId));
+  return true;
+}
+
+export async function deleteComment(commentId: string): Promise<boolean> {
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    vault.comments = vault.comments.filter((c) => c.id !== commentId);
+    writeLocalVault(vault);
+    return true;
+  }
+  const db = await getReadyDb();
+  await db.delete(schema.comments).where(eq(schema.comments.id, commentId));
+  return true;
+}
+
+// === GROUP & EVIDENCE PHOTOS ===
+export async function addPhoto(input: {
+  restaurantId: string;
+  memberId: string;
+  dataUrl: string;
+  caption?: string | null;
+  kind: "group" | "food" | "evidence";
+}): Promise<PhotoRecord> {
+  const record: PhotoRecord = {
+    id: `pho-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    restaurantId: input.restaurantId,
+    memberId: input.memberId,
+    dataUrl: input.dataUrl,
+    caption: input.caption?.trim().slice(0, 140) || null,
+    kind: input.kind,
+    createdAt: new Date().toISOString(),
+  };
+
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    vault.photos.unshift(record);
+    writeLocalVault(vault);
+    return record;
+  }
+
+  const db = await getReadyDb();
+  await db.insert(schema.photos).values({
+    id: record.id,
+    restaurantId: record.restaurantId,
+    memberId: record.memberId,
+    dataUrl: record.dataUrl,
+    caption: record.caption,
+    kind: record.kind,
+  });
+  return record;
+}
+
+export async function deletePhoto(photoId: string): Promise<boolean> {
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    vault.photos = vault.photos.filter((p) => p.id !== photoId);
+    writeLocalVault(vault);
+    return true;
+  }
+  const db = await getReadyDb();
+  await db.delete(schema.photos).where(eq(schema.photos.id, photoId));
+  return true;
+}
+
+// === DISH & ORDER LOG ===
+export async function addDish(input: {
+  restaurantId: string;
+  memberId: string;
+  dishName: string;
+  verdict: "must_order" | "solid" | "skip";
+  note?: string | null;
+}): Promise<DishRecord> {
+  const record: DishRecord = {
+    id: `dsh-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+    restaurantId: input.restaurantId,
+    memberId: input.memberId,
+    dishName: input.dishName.trim().slice(0, 80),
+    verdict: input.verdict,
+    note: input.note?.trim().slice(0, 160) || null,
+    createdAt: new Date().toISOString(),
+  };
+
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    vault.dishes.unshift(record);
+    writeLocalVault(vault);
+    return record;
+  }
+
+  const db = await getReadyDb();
+  await db.insert(schema.dishes).values({
+    id: record.id,
+    restaurantId: record.restaurantId,
+    memberId: record.memberId,
+    dishName: record.dishName,
+    verdict: record.verdict,
+    note: record.note,
+  });
+  return record;
+}
+
+export async function deleteDish(dishId: string): Promise<boolean> {
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    vault.dishes = vault.dishes.filter((d) => d.id !== dishId);
+    writeLocalVault(vault);
+    return true;
+  }
+  const db = await getReadyDb();
+  await db.delete(schema.dishes).where(eq(schema.dishes.id, dishId));
+  return true;
+}
+
+// === NEXT CURRY NIGHT CONCLAVE PLANNER & RSVP ===
+export async function saveConclavePlan(input: {
+  restaurantId: string | null;
+  eventDate: string;
+  eventTime: string;
+  preDrinksNote?: string | null;
+  resetRsvps?: boolean;
+  creatorMemberId?: string | null;
+}): Promise<ConclavePlan> {
+  const initialRsvps: Record<string, RsvpStatus> = {};
+  if (input.creatorMemberId) {
+    initialRsvps[input.creatorMemberId] = "in";
+  }
+
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    const rsvps = input.resetRsvps
+      ? initialRsvps
+      : { ...(vault.conclave?.rsvps ?? {}), ...initialRsvps };
+    const plan: ConclavePlan = {
+      id: "next",
+      restaurantId: input.restaurantId,
+      eventDate: input.eventDate,
+      eventTime: input.eventTime,
+      preDrinksNote: input.preDrinksNote?.trim() || null,
+      rsvps,
+    };
+    vault.conclave = plan;
+    writeLocalVault(vault);
+    return plan;
+  }
+
+  const db = await getReadyDb();
+  const [existing] = await db
+    .select()
+    .from(schema.conclave)
+    .where(eq(schema.conclave.id, "next"))
+    .limit(1);
+
+  const prevRsvps = existing
+    ? safeJsonParse<Record<string, RsvpStatus>>(existing.rsvpsJson, {})
+    : {};
+  const nextRsvps = input.resetRsvps
+    ? initialRsvps
+    : { ...prevRsvps, ...initialRsvps };
+
+  await db
+    .insert(schema.conclave)
+    .values({
+      id: "next",
+      restaurantId: input.restaurantId,
+      eventDate: input.eventDate,
+      eventTime: input.eventTime,
+      preDrinksNote: input.preDrinksNote?.trim() || null,
+      rsvpsJson: JSON.stringify(nextRsvps),
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: schema.conclave.id,
+      set: {
+        restaurantId: input.restaurantId,
+        eventDate: input.eventDate,
+        eventTime: input.eventTime,
+        preDrinksNote: input.preDrinksNote?.trim() || null,
+        rsvpsJson: JSON.stringify(nextRsvps),
+        updatedAt: new Date(),
+      },
+    });
+
+  return {
+    id: "next",
+    restaurantId: input.restaurantId,
+    eventDate: input.eventDate,
+    eventTime: input.eventTime,
+    preDrinksNote: input.preDrinksNote?.trim() || null,
+    rsvps: nextRsvps,
+  };
+}
+
+export async function setConclaveRsvp(
+  memberId: string,
+  status: RsvpStatus
+): Promise<boolean> {
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    if (!vault.conclave) return false;
+    vault.conclave.rsvps[memberId] = status;
+    writeLocalVault(vault);
+    return true;
+  }
+
+  const db = await getReadyDb();
+  const [existing] = await db
+    .select()
+    .from(schema.conclave)
+    .where(eq(schema.conclave.id, "next"))
+    .limit(1);
+  if (!existing) return false;
+
+  const rsvps = safeJsonParse<Record<string, RsvpStatus>>(
+    existing.rsvpsJson,
+    {}
+  );
+  rsvps[memberId] = status;
+
+  await db
+    .update(schema.conclave)
+    .set({ rsvpsJson: JSON.stringify(rsvps), updatedAt: new Date() })
+    .where(eq(schema.conclave.id, "next"));
+  return true;
+}
+
+export async function clearConclavePlan(): Promise<void> {
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    vault.conclave = null;
+    writeLocalVault(vault);
+    return;
+  }
+  const db = await getReadyDb();
+  await db.delete(schema.conclave).where(eq(schema.conclave.id, "next"));
+}
+
+// === LORE / SACRED TEXTS ===
 export async function createLoreEntry(input: {
   quote: string;
   category: LoreEntryRecord["category"];

@@ -5,16 +5,25 @@ import { motion } from "framer-motion";
 import {
   AlertTriangle,
   Beer,
+  Camera,
   CheckCircle2,
   ChevronRight,
   Flame,
   MapPin,
+  MessageSquare,
   Plus,
   Sparkles,
+  Swords,
   Users,
 } from "lucide-react";
 import { RadialScoreRing, WaxSealVerdict } from "./RadialScoreRing";
-import type { MemberPublic, RestaurantWithStats } from "@/types";
+import { ConclavePlannerCard } from "./ConclavePlannerCard";
+import type {
+  AppBootstrapPayload,
+  ConclavePlan,
+  MemberPublic,
+  RestaurantWithStats,
+} from "@/types";
 
 type RankSort =
   | "overall"
@@ -28,18 +37,26 @@ interface LeaderboardTabProps {
   restaurants: RestaurantWithStats[];
   members: MemberPublic[];
   activeMember: MemberPublic | null;
+  conclave: ConclavePlan | null;
   onSelectDossier: (r: RestaurantWithStats) => void;
   onCastBallot: (r: RestaurantWithStats) => void;
   onOpenAddVisited: () => void;
+  onOpenCompare: () => void;
+  onDataUpdated: (data: AppBootstrapPayload, toastMsg?: string) => void;
+  onShareText: (text: string, label: string) => void;
 }
 
 export function LeaderboardTab({
   restaurants,
   members,
   activeMember,
+  conclave,
   onSelectDossier,
   onCastBallot,
   onOpenAddVisited,
+  onOpenCompare,
+  onDataUpdated,
+  onShareText,
 }: LeaderboardTabProps) {
   const [sortBy, setSortBy] = useState<RankSort>("overall");
 
@@ -91,14 +108,25 @@ export function LeaderboardTab({
               Official Curry Rankings
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onOpenAddVisited}
-            className="px-3 py-2 rounded-xl bg-[#0B0B0E]/80 border border-[#F59E0B]/40 text-xs font-bold text-[#F5EFE6] flex items-center gap-1 shrink-0 active:scale-95 transition"
-          >
-            <Plus className="w-3.5 h-3.5 text-[#F59E0B]" />
-            Log Visit
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenCompare}
+              className="px-2.5 py-2 rounded-xl bg-white/8 border border-white/12 text-xs font-bold text-[#FDE68A] flex items-center gap-1 active:scale-95 transition"
+              title="Compare curry houses head-to-head"
+            >
+              <Swords className="w-3.5 h-3.5" />
+              Vs
+            </button>
+            <button
+              type="button"
+              onClick={onOpenAddVisited}
+              className="px-3 py-2 rounded-xl bg-[#0B0B0E]/80 border border-[#F59E0B]/40 text-xs font-bold text-[#F5EFE6] flex items-center gap-1 active:scale-95 transition"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#F59E0B]" />
+              Log Visit
+            </button>
+          </div>
         </div>
 
         {/* Sheffield Progress Bar */}
@@ -124,6 +152,16 @@ export function LeaderboardTab({
           </div>
         </div>
       </div>
+
+      {/* Next Curry Night Planner & Live RSVP */}
+      <ConclavePlannerCard
+        conclave={conclave}
+        restaurants={restaurants}
+        members={members}
+        activeMember={activeMember}
+        onDataUpdated={onDataUpdated}
+        onShareText={onShareText}
+      />
 
       {/* Sort Chips */}
       {visited.length > 1 && (
@@ -253,7 +291,40 @@ export function LeaderboardTab({
                       {stats.avgZeroBeerPrice.toFixed(2)}
                     </span>
                   )}
+                  {restaurant.photos.length > 0 && (
+                    <span className="text-[11px] px-2.5 py-1 rounded-full bg-white/6 text-[#FDE68A] flex items-center gap-1">
+                      <Camera className="w-3 h-3" /> {restaurant.photos.length}
+                    </span>
+                  )}
+                  {restaurant.comments.length > 0 && (
+                    <span className="text-[11px] px-2.5 py-1 rounded-full bg-white/6 text-[#C7BCAE] flex items-center gap-1">
+                      <MessageSquare className="w-3 h-3" />{" "}
+                      {restaurant.comments.length}
+                    </span>
+                  )}
                 </div>
+
+                {/* Group Photo Preview Strip if uploaded */}
+                {restaurant.photos[0] && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectDossier(restaurant)}
+                    className="mt-3 w-full h-36 rounded-2xl overflow-hidden border border-white/10 relative block"
+                  >
+                    <img
+                      src={restaurant.photos[0].dataUrl}
+                      alt={restaurant.photos[0].caption || restaurant.name}
+                      className="w-full h-full object-cover"
+                    />
+                    {restaurant.photos[0].caption && (
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-3 py-1.5 text-left">
+                        <p className="text-[11px] text-[#F5EFE6] font-semibold truncate">
+                          {restaurant.photos[0].caption}
+                        </p>
+                      </div>
+                    )}
+                  </button>
+                )}
 
                 {awaitingMembers.length > 0 && (
                   <p className="text-[11px] text-[#9E9384] mt-2.5 leading-snug">

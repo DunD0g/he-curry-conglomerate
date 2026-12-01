@@ -27,7 +27,7 @@ export const restaurants = pgTable("restaurants", {
   postcode: text("postcode").notNull(),
   lat: doublePrecision("lat").notNull(),
   lng: doublePrecision("lng").notNull(),
-  status: text("status").notNull().default("queued"), // "visited" | "queued"
+  status: text("status").notNull().default("queued"),
   visitDate: text("visit_date"),
   isByob: boolean("is_byob").default(false).notNull(),
   signatureDish: text("signature_dish"),
@@ -98,7 +98,6 @@ export const upvotes = pgTable(
   ]
 );
 
-// Each of the 5 Council members holds ONE active Boost Bar™ token (+3 queue weight!)
 export const boosts = pgTable("boosts", {
   memberId: text("member_id")
     .primaryKey()
@@ -106,6 +105,60 @@ export const boosts = pgTable("boosts", {
   restaurantId: text("restaurant_id")
     .notNull()
     .references(() => restaurants.id, { onDelete: "cascade" }),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const comments = pgTable("comments", {
+  id: text("id").primaryKey(),
+  restaurantId: text("restaurant_id")
+    .notNull()
+    .references(() => restaurants.id, { onDelete: "cascade" }),
+  memberId: text("member_id")
+    .notNull()
+    .references(() => members.id, { onDelete: "cascade" }),
+  body: text("body").notNull(),
+  reactionsJson: text("reactions_json").notNull().default("{}"), // JSON map: emoji -> memberId[]
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const photos = pgTable("photos", {
+  id: text("id").primaryKey(),
+  restaurantId: text("restaurant_id")
+    .notNull()
+    .references(() => restaurants.id, { onDelete: "cascade" }),
+  memberId: text("member_id")
+    .notNull()
+    .references(() => members.id, { onDelete: "cascade" }),
+  dataUrl: text("data_url").notNull(),
+  caption: text("caption"),
+  kind: text("kind").notNull().default("group"), // "group" | "food" | "evidence"
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const dishes = pgTable("dishes", {
+  id: text("id").primaryKey(),
+  restaurantId: text("restaurant_id")
+    .notNull()
+    .references(() => restaurants.id, { onDelete: "cascade" }),
+  memberId: text("member_id")
+    .notNull()
+    .references(() => members.id, { onDelete: "cascade" }),
+  dishName: text("dish_name").notNull(),
+  verdict: text("verdict").notNull().default("must_order"), // "must_order" | "solid" | "skip"
+  note: text("note"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+// Single-row active Next Curry Night Planner + 5-seat RSVP JSON
+export const conclave = pgTable("conclave", {
+  id: text("id").primaryKey(), // "next"
+  restaurantId: text("restaurant_id").references(() => restaurants.id, {
+    onDelete: "set null",
+  }),
+  eventDate: text("event_date").notNull(), // YYYY-MM-DD
+  eventTime: text("event_time").notNull().default("19:30"),
+  preDrinksNote: text("pre_drinks_note"),
+  rsvpsJson: text("rsvps_json").notNull().default("{}"), // JSON map: memberId -> "in" | "maybe" | "out"
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

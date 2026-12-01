@@ -34,6 +34,46 @@ export interface BallotRecord {
   updatedAt?: string;
 }
 
+export interface CommentRecord {
+  id: string;
+  restaurantId: string;
+  memberId: string;
+  body: string;
+  reactions: Record<string, string[]>; // emoji -> memberIds
+  createdAt: string;
+}
+
+export interface PhotoRecord {
+  id: string;
+  restaurantId: string;
+  memberId: string;
+  dataUrl: string;
+  caption: string | null;
+  kind: "group" | "food" | "evidence";
+  createdAt: string;
+}
+
+export interface DishRecord {
+  id: string;
+  restaurantId: string;
+  memberId: string;
+  dishName: string;
+  verdict: "must_order" | "solid" | "skip";
+  note: string | null;
+  createdAt: string;
+}
+
+export type RsvpStatus = "in" | "maybe" | "out";
+
+export interface ConclavePlan {
+  id: string;
+  restaurantId: string | null;
+  eventDate: string;
+  eventTime: string;
+  preDrinksNote: string | null;
+  rsvps: Record<string, RsvpStatus>;
+}
+
 export interface RestaurantRecord {
   id: string;
   name: string;
@@ -60,11 +100,14 @@ export interface MemberScoreSummary {
 
 export interface RestaurantWithStats extends RestaurantRecord {
   ballots: BallotRecord[];
+  comments: CommentRecord[];
+  photos: PhotoRecord[];
+  dishes: DishRecord[];
   upvoteMemberIds: string[];
   upvoteCount: number;
   boostMemberIds: string[];
   boostCount: number;
-  queuePower: number; // upvoteCount + boostCount * 3
+  queuePower: number;
   stats: {
     overallAverage: number | null;
     ballotsCast: number;
@@ -113,4 +156,5 @@ export interface AppBootstrapPayload {
   members: MemberPublic[];
   restaurants: RestaurantWithStats[];
   lore: LoreEntryRecord[];
+  conclave: ConclavePlan | null;
 }

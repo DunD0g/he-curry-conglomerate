@@ -9,7 +9,9 @@ import {
   Coins,
   Crown,
   Flame,
+  Medal,
   Shield,
+  Swords,
   Users,
   Zap,
 } from "lucide-react";
@@ -25,6 +27,7 @@ interface StatsTabProps {
   members: MemberPublic[];
   onOpenRoster: () => void;
   onOpenLoreEditor: () => void;
+  onOpenCompare: () => void;
   onSelectDossier: (r: RestaurantWithStats) => void;
 }
 
@@ -33,6 +36,7 @@ export function StatsTab({
   members,
   onOpenRoster,
   onOpenLoreEditor,
+  onOpenCompare,
   onSelectDossier,
 }: StatsTabProps) {
   const visited = useMemo(
@@ -133,35 +137,111 @@ export function StatsTab({
     });
   }, [members, restaurants, restMap]);
 
+  const achievements = useMemo(() => {
+    const allBallots = restaurants.flatMap((r) => r.ballots);
+    const allPhotos = restaurants.flatMap((r) => r.photos);
+    const allComments = restaurants.flatMap((r) => r.comments);
+    const allDishes = restaurants.flatMap((r) => r.dishes);
+    const anyBoost = members.some((m) => Boolean(m.boostedRestaurantId));
+    const fullQuorum = restaurants.some(
+      (r) => r.status === "visited" && r.stats.ballotsCast >= 5
+    );
+
+    return [
+      {
+        title: "Inaugural Feast",
+        desc: "Log Sheffield's first curry house",
+        icon: "🍛",
+        unlocked: visited.length >= 1,
+      },
+      {
+        title: "Wipe Inspector",
+        desc: "Catch a NO WIPES offender",
+        icon: "🧻",
+        unlocked: allBallots.some((b) => b.hotWipesProvided === false),
+      },
+      {
+        title: "0% Whistleblower",
+        desc: "Report a £4+ 0% beer crime",
+        icon: "🍺",
+        unlocked: allBallots.some((b) => (b.zeroBeerPrice ?? 0) >= 4),
+      },
+      {
+        title: "Boost Tactician",
+        desc: "Deploy a +3 Boost Bar™",
+        icon: "⚡",
+        unlocked: anyBoost,
+      },
+      {
+        title: "Photo Chronicler",
+        desc: "Upload a group or dish photo",
+        icon: "📸",
+        unlocked: allPhotos.length > 0,
+      },
+      {
+        title: "Full 5/5 Quorum",
+        desc: "All 5 lads rate the same spot",
+        icon: "👑",
+        unlocked: fullQuorum,
+      },
+      {
+        title: "Banter Merchant",
+        desc: "Post a comment in a dossier",
+        icon: "💬",
+        unlocked: allComments.length > 0,
+      },
+      {
+        title: "Menu Scout",
+        desc: "Log a Must Order dish",
+        icon: "🔥",
+        unlocked: allDishes.some((d) => d.verdict === "must_order"),
+      },
+    ];
+  }, [restaurants, members, visited.length]);
+
   return (
     <div className="space-y-4 pb-28">
-      {/* Council Controls: Roster & Sacred Texts */}
-      <div className="grid grid-cols-2 gap-2.5">
+      {/* Council Controls: Roster, Sacred Texts & Comparator */}
+      <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
           onClick={onOpenRoster}
-          className="cult-card rounded-2xl p-3.5 text-left active:scale-[0.98] transition"
+          className="cult-card rounded-2xl p-3 text-left active:scale-[0.98] transition"
         >
-          <Users className="w-5 h-5 text-[#F59E0B] mb-1.5" />
-          <p className="font-display text-sm font-bold text-[#F5EFE6]">
-            Council Roster
+          <Users className="w-4 h-4 text-[#F59E0B] mb-1.5" />
+          <p className="font-display text-xs font-bold text-[#F5EFE6]">
+            Roster
           </p>
-          <p className="text-[11px] text-[#A99D8C] mt-0.5">
-            Nicknames, titles & PIN locks
+          <p className="text-[10px] text-[#A99D8C] mt-0.5 leading-tight">
+            Titles & PINs
           </p>
         </button>
 
         <button
           type="button"
           onClick={onOpenLoreEditor}
-          className="cult-card rounded-2xl p-3.5 text-left active:scale-[0.98] transition"
+          className="cult-card rounded-2xl p-3 text-left active:scale-[0.98] transition"
         >
-          <BookOpen className="w-5 h-5 text-[#D9381E] mb-1.5" />
-          <p className="font-display text-sm font-bold text-[#F5EFE6]">
+          <BookOpen className="w-4 h-4 text-[#D9381E] mb-1.5" />
+          <p className="font-display text-xs font-bold text-[#F5EFE6]">
             Sacred Texts
           </p>
-          <p className="text-[11px] text-[#A99D8C] mt-0.5">
-            Manage in-jokes & reactions
+          <p className="text-[10px] text-[#A99D8C] mt-0.5 leading-tight">
+            In-joke editor
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenCompare}
+          className="cult-card rounded-2xl p-3 text-left active:scale-[0.98] transition"
+        >
+          <Swords className="w-4 h-4 text-sky-400 mb-1.5" />
+          <p className="font-display text-xs font-bold text-[#F5EFE6]">
+            Head-to-Head
+          </p>
+          <p className="text-[10px] text-[#A99D8C] mt-0.5 leading-tight">
+            Compare 2 spots
           </p>
         </button>
       </div>
@@ -309,6 +389,50 @@ export function StatsTab({
             ))}
           </div>
         )}
+      </div>
+
+      {/* Council Achievements / Milestones */}
+      <div className="cult-card rounded-3xl p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Medal className="w-5 h-5 text-[#F59E0B]" />
+            <div>
+              <p className="text-[10px] font-display uppercase tracking-[0.22em] text-[#F59E0B] font-bold">
+                Syndicate Milestones
+              </p>
+              <h2 className="font-display text-lg font-bold text-[#F5EFE6]">
+                Council Achievements
+              </h2>
+            </div>
+          </div>
+          <span className="font-mono-num text-xs font-bold text-[#F59E0B]">
+            {achievements.filter((a) => a.unlocked).length}/
+            {achievements.length}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          {achievements.map((ach) => (
+            <div
+              key={ach.title}
+              className={`rounded-2xl border p-2.5 flex items-start gap-2.5 ${
+                ach.unlocked
+                  ? "bg-[#1A1614] border-[#F59E0B]/40"
+                  : "bg-[#111117] border-white/6 opacity-45"
+              }`}
+            >
+              <span className="text-lg leading-none mt-0.5">{ach.icon}</span>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#F5EFE6] truncate">
+                  {ach.title}
+                </p>
+                <p className="text-[10px] text-[#A99D8C] leading-snug mt-0.5">
+                  {ach.desc}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Individual Council Member Dossiers (including live Boost Bar™ allocation!) */}

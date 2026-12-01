@@ -20,6 +20,7 @@ import { LoreEditorModal } from "./LoreEditorModal";
 import { BallotDrawer } from "./BallotDrawer";
 import { RestaurantDossierModal } from "./RestaurantDossierModal";
 import { AddRestaurantModal } from "./AddRestaurantModal";
+import { CompareModal } from "./CompareModal";
 import {
   EffectsOverlay,
   type CelebrationPayload,
@@ -47,6 +48,7 @@ export function CurryConglomerateApp({
   const [identityModalOpen, setIdentityModalOpen] = useState(false);
   const [rosterOpen, setRosterOpen] = useState(false);
   const [loreOpen, setLoreOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
   const [addModalState, setAddModalState] = useState<{
     open: boolean;
     defaultStatus: "queued" | "visited";
@@ -392,6 +394,7 @@ export function CurryConglomerateApp({
                   restaurants={data.restaurants}
                   members={data.members}
                   activeMember={activeMember}
+                  conclave={data.conclave}
                   onSelectDossier={(r) => setDossierId(r.id)}
                   onCastBallot={(r) => {
                     if (!activeMember) {
@@ -403,6 +406,12 @@ export function CurryConglomerateApp({
                   onOpenAddVisited={() =>
                     setAddModalState({ open: true, defaultStatus: "visited" })
                   }
+                  onOpenCompare={() => setCompareOpen(true)}
+                  onDataUpdated={(next, msg) => {
+                    setData(next);
+                    if (msg) pushToast(msg, undefined, "gold");
+                  }}
+                  onShareText={(txt, lbl) => void handleShareText(txt, lbl)}
                 />
               )}
 
@@ -445,6 +454,7 @@ export function CurryConglomerateApp({
                   members={data.members}
                   onOpenRoster={() => setRosterOpen(true)}
                   onOpenLoreEditor={() => setLoreOpen(true)}
+                  onOpenCompare={() => setCompareOpen(true)}
                   onSelectDossier={(r) => setDossierId(r.id)}
                 />
               )}
@@ -551,6 +561,16 @@ export function CurryConglomerateApp({
         }}
         onGraduate={(r) => void handleGraduateAndBallot(r)}
         onShareText={(txt, lbl) => void handleShareText(txt, lbl)}
+        onDataUpdated={(next, msg) => {
+          setData(next);
+          if (msg) pushToast(msg, undefined, "gold");
+        }}
+      />
+
+      <CompareModal
+        open={compareOpen}
+        visited={data.restaurants.filter((r) => r.status === "visited")}
+        onClose={() => setCompareOpen(false)}
       />
 
       <BallotDrawer
