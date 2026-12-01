@@ -1,0 +1,211 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Cinzel", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  --font-cinzel: "Cinzel";
+  --font-jakarta: "Plus Jakarta Sans";
+  --font-mono: "JetBrains Mono";
+  --obsidian: #0b0b0e;
+  --charcoal: #141419;
+  --charcoal-elevated: #1c1c24;
+  --crimson: #d9381e;
+  --saffron: #f59e0b;
+  --parchment: #f5efe6;
+  --parchment-muted: #a99d8c;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html,
+body {
+  background-color: #0b0b0e;
+  color: #f5efe6;
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.font-display {
+  font-family: var(--font-cinzel), Georgia, serif;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Safe area helpers for iPhone notch & home indicator */
+.pt-safe {
+  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+}
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
+}
+
+/* Subtle dark-mode secret society glow */
+.cult-bg-glow {
+  background-image: radial-gradient(
+      circle at 15% 0%,
+      rgba(217, 56, 30, 0.14),
+      transparent 42%
+    ),
+    radial-gradient(
+      circle at 85% 10%,
+      rgba(245, 158, 11, 0.1),
+      transparent 38%
+    );
+}
+
+.cult-card {
+  background: linear-gradient(
+    180deg,
+    rgba(24, 24, 32, 0.96) 0%,
+    rgba(20, 20, 25, 0.98) 100%
+  );
+  border: 1px solid rgba(245, 158, 11, 0.13);
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.75);
+}
+
+.cult-card-crimson {
+  background: linear-gradient(
+    160deg,
+    rgba(36, 18, 18, 0.96) 0%,
+    rgba(20, 20, 25, 0.98) 65%
+  );
+  border: 1px solid rgba(217, 56, 30, 0.32);
+  box-shadow: 0 14px 36px -12px rgba(217, 56, 30, 0.22);
+}
+
+/* Tactile custom score slider */
+input[type="range"].cult-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  border-radius: 9999px;
+  background: #23232e;
+  outline: none;
+}
+
+input[type="range"].cult-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #fbbf24, #d9381e);
+  border: 2px solid #f5efe6;
+  box-shadow: 0 0 14px rgba(217, 56, 30, 0.65);
+  cursor: pointer;
+  transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+input[type="range"].cult-slider::-webkit-slider-thumb:active {
+  transform: scale(1.22);
+}
+
+input[type="range"].cult-slider::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #fbbf24, #d9381e);
+  border: 2px solid #f5efe6;
+  box-shadow: 0 0 14px rgba(217, 56, 30, 0.65);
+  cursor: pointer;
+}
+
+/* Dark Leaflet overrides & animated pulsing map pins */
+.leaflet-container {
+  background: #0b0b0e !important;
+  font-family: var(--font-jakarta), sans-serif !important;
+}
+
+.leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(192deg) brightness(86%) contrast(94%)
+    saturate(55%);
+}
+
+.leaflet-control-attribution {
+  background: rgba(11, 11, 14, 0.78) !important;
+  color: #7d7366 !important;
+  font-size: 9px !important;
+}
+.leaflet-control-attribution a {
+  color: #a99d8c !important;
+}
+
+@keyframes pinPulseCrimson {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(217, 56, 30, 0.75);
+  }
+  70% {
+    transform: scale(1.04);
+    box-shadow: 0 0 0 16px rgba(217, 56, 30, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(217, 56, 30, 0);
+  }
+}
+
+@keyframes pinPulseGold {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
+  }
+  70% {
+    transform: scale(1.04);
+    box-shadow: 0 0 0 14px rgba(245, 158, 11, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+  }
+}
+
+.cult-pin-visited {
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 30% 30%, #ef4444, #991b1b);
+  border: 2.5px solid #f59e0b;
+  color: #f5efe6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 1;
+  animation: pinPulseCrimson 2.2s infinite;
+  cursor: pointer;
+}
+
+.cult-pin-queued {
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 30% 30%, #fbbf24, #b45309);
+  border: 2px solid #f5efe6;
+  color: #0b0b0e;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 15px;
+  animation: pinPulseGold 2.6s infinite;
+  cursor: pointer;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
