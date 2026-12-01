@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb, isDatabaseConfigured, schema } from "./index";
 import {
   SEED_BALLOTS,
@@ -140,6 +140,158 @@ function assembleBootstrap(
   };
 }
 
+let _neonInitPromise: Promise<void> | null = null;
+
+async function ensureNeonInitialized(): Promise<void> {
+  if (!isDatabaseConfigured()) return;
+  if (_neonInitPromise) return _neonInitPromise;
+
+  _neonInitPromise = (async () => {
+    const db = getDb();
+
+    // Ensure tables exist idempotently (matches src/db/schema.ts)
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS members (
+        id text PRIMARY KEY,
+        name text NOT NULL,
+        short_name text NOT NULL,
+        nickname text NOT NULL,
+        avatar_emoji text NOT NULL,
+        is_woody boolean NOT NULL DEFAULT false,
+        accent_color text NOT NULL,
+        pin_hash text,
+        created_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS restaurants (
+        id text PRIMARY KEY,
+        name text NOT NULL,
+        address text NOT NULL,
+        area text NOT NULL,
+        postcode text NOT NULL,
+        lat double precision NOT NULL,
+        lng double precision NOT NULL,
+        status text NOT NULL DEFAULT 'queued',
+        visit_date text,
+        is_byob boolean NOT NULL DEFAULT false,
+        signature_dish text,
+        trivia_fact text,
+        nominated_by_id text REFERENCES members(id) ON DELETE SET NULL,
+        created_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS ballots (
+        id text PRIMARY KEY,
+        restaurant_id text NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        member_id text NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        ambience double precision NOT NULL,
+        price double precision NOT NULL,
+        price_per_person double precision,
+        price_manual_override boolean NOT NULL DEFAULT false,
+        service double precision NOT NULL,
+        starters double precision NOT NULL,
+        mains double precision NOT NULL,
+        popadoms double precision NOT NULL,
+        after_care double precision NOT NULL,
+        hot_wipes_provided boolean,
+        mints_provided boolean NOT NULL DEFAULT false,
+        after_care_note text,
+        drinks double precision NOT NULL,
+        zero_beer_price double precision,
+        ginger_beer_status text DEFAULT 'untested',
+        drinks_note text,
+        overall_notes text,
+        created_at timestamp NOT NULL DEFAULT now(),
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS ballots_restaurant_member_idx
+      ON ballots (restaurant_id, member_id);
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS upvotes (
+        id text PRIMARY KEY,
+        restaurant_id text NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        member_id text NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        created_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS upvotes_restaurant_member_idx
+      ON upvotes (restaurant_id, member_id);
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS lore_entries (
+        id text PRIMARY KEY,
+        quote text NOT NULL,
+        category text NOT NULL DEFAULT 'toast',
+        trigger_tag text NOT NULL DEFAULT 'general',
+        author_member_id text REFERENCES members(id) ON DELETE SET NULL,
+        enabled boolean NOT NULL DEFAULT true,
+        created_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+
+    // Auto-seed inaugural data if the Council vault is brand new
+    const existingMembers = await db
+      .select({ id: schema.members.id })
+      .from(schema.members)
+      .limit(1);
+
+    if (existingMembers.length === 0) {
+      for (const m of SEED_MEMBERS) {
+        await db
+          .insert(schema.members)
+          .values(m)
+          .onConflictDoNothing({ target: schema.members.id });
+      }
+      for (const r of SEED_RESTAURANTS) {
+        await db
+          .insert(schema.restaurants)
+          .values(r)
+          .onConflictDoNothing({ target: schema.restaurants.id });
+      }
+      for (const b of SEED_BALLOTS) {
+        await db
+          .insert(schema.ballots)
+          .values(b)
+          .onConflictDoNothing({ target: schema.ballots.id });
+      }
+      for (const u of SEED_UPVOTES) {
+        await db
+          .insert(schema.upvotes)
+          .values(u)
+          .onConflictDoNothing({ target: schema.upvotes.id });
+      }
+      for (const l of SEED_LORE) {
+        await db
+          .insert(schema.loreEntries)
+          .values(l)
+          .onConflictDoNothing({ target: schema.loreEntries.id });
+      }
+    }
+  })().catch((err) => {
+    _neonInitPromise = null;
+    throw err;
+  });
+
+  return _neonInitPromise;
+}
+
+async function getReadyDb() {
+  await ensureNeonInitialized();
+  return getDb();
+}
+
 export async function getBootstrapData(): Promise<AppBootstrapPayload> {
   if (!isDatabaseConfigured()) {
     const vault = readLocalVault();
@@ -163,7 +315,7 @@ export async function getBootstrapData(): Promise<AppBootstrapPayload> {
     );
   }
 
-  const db = getDb();
+  const db = await getReadyDb();
   const [memberRows, restRows, ballotRows, upvoteRows, loreRows] =
     await Promise.all([
       db.select().from(schema.members),
@@ -267,7 +419,7 @@ export async function verifyMemberPin(
     return member.pinHash === hashed;
   }
 
-  const db = getDb();
+  const db = await getReadyDb();
   const [member] = await db
     .select()
     .from(schema.members)
@@ -312,7 +464,7 @@ export async function updateMemberProfile(input: {
     return { ok: true };
   }
 
-  const db = getDb();
+  const db = await getReadyDb();
   const [existing] = await db
     .select()
     .from(schema.members)
@@ -399,7 +551,7 @@ export async function createRestaurant(input: {
     return record;
   }
 
-  const db = getDb();
+  const db = await getReadyDb();
   await db.insert(schema.restaurants).values({
     id: record.id,
     name: record.name,
@@ -445,7 +597,7 @@ export async function graduateRestaurant(
     return true;
   }
 
-  const db = getDb();
+  const db = await getReadyDb();
   const updated = await db
     .update(schema.restaurants)
     .set({ status: "visited", visitDate: dateStr })
@@ -476,7 +628,7 @@ export async function toggleUpvote(
     }
   }
 
-  const db = getDb();
+  const db = await getReadyDb();
   const existing = await db
     .select()
     .from(schema.upvotes)
@@ -536,7 +688,7 @@ export async function upsertBallot(
     return record;
   }
 
-  const db = getDb();
+  const db = await getReadyDb();
   await db
     .insert(schema.ballots)
     .values({
@@ -618,7 +770,7 @@ export async function createLoreEntry(input: {
     return entry;
   }
 
-  const db = getDb();
+  const db = await getReadyDb();
   await db.insert(schema.loreEntries).values({
     id: entry.id,
     quote: entry.quote,
@@ -652,7 +804,7 @@ export async function updateLoreEntry(input: {
     return true;
   }
 
-  const db = getDb();
+  const db = await getReadyDb();
   const updates: Partial<typeof schema.loreEntries.$inferInsert> = {};
   if (typeof input.quote === "string" && input.quote.trim()) {
     updates.quote = input.quote.trim();
@@ -680,7 +832,7 @@ export async function deleteLoreEntry(id: string): Promise<boolean> {
     return true;
   }
 
-  const db = getDb();
+  const db = await getReadyDb();
   const res = await db
     .delete(schema.loreEntries)
     .where(eq(schema.loreEntries.id, id))
