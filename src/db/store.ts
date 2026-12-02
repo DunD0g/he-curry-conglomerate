@@ -590,6 +590,16 @@ async function ensureNeonInitialized(): Promise<void> {
         SET nickname = 'Dual Wielder'
         WHERE id = 'liam-draycott' AND nickname = 'Chancellor of the Balti';
       `);
+      await db.execute(sql`
+        UPDATE members
+        SET nickname = 'Barely Beats the Race Cut-Off'
+        WHERE id = 'luke' AND nickname = 'Grand Vizier of Popadoms';
+      `);
+      await db.execute(sql`
+        UPDATE lore_entries
+        SET quote = 'Luke barely beats the race cut-off — still can''t get a sub-20 5K.'
+        WHERE id = 'lore-luke-ai';
+      `);
 
       // Seed any newly added Inbetweeners / group Sacred Texts without touching existing lore
       for (const l of SEED_LORE) {

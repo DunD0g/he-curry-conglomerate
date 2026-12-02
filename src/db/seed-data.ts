@@ -28,7 +28,7 @@ export const SEED_MEMBERS = [
     id: "luke",
     name: "Luke",
     shortName: "Luke",
-    nickname: "Grand Vizier of Popadoms",
+    nickname: "Barely Beats the Race Cut-Off",
     avatarEmoji: "👑",
     isWoody: false,
     accentColor: "#D9381E",
@@ -659,7 +659,7 @@ export const SEED_LORE = [
   },
   {
     id: "lore-luke-ai",
-    quote: "AI built this app while Luke got distracted by a finance chart.",
+    quote: "Luke barely beats the race cut-off — still can't get a sub-20 5K.",
     category: "loading",
     triggerTag: "general",
     authorMemberId: "luke",
