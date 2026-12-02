@@ -1,7 +1,20 @@
 export function getMemberAvatarImage(memberId: string): string | null {
-  if (memberId === "liam-bagge") return "/images/woody-liam-curry.jpg";
-  if (memberId === "si") return "/images/si-curry-croft.jpg";
-  return null;
+  switch (memberId) {
+    case "luke":
+      return "/images/luke-avatar.jpg";
+    case "james":
+      return "/images/james-avatar.jpg";
+    case "liam-bagge":
+      return "/images/woody-liam-curry.jpg";
+    case "liam-draycott":
+      return "/images/liam-draycott-avatar.jpg";
+    case "sam":
+      return "/images/sam-avatar.jpg";
+    case "si":
+      return "/images/si-curry-croft.jpg";
+    default:
+      return null;
+  }
 }
 
 export const REMOVED_PLACEHOLDER_RESTAURANT_IDS = [
@@ -45,7 +58,7 @@ export const SEED_MEMBERS = [
     id: "liam-draycott",
     name: "Liam Draycott",
     shortName: "Draycott",
-    nickname: "Chancellor of the Balti",
+    nickname: "Dual Wielder",
     avatarEmoji: "🌶️",
     isWoody: false,
     accentColor: "#DC2626",
@@ -570,6 +583,86 @@ export const SEED_LORE = [
     category: "toast",
     triggerTag: "general",
     authorMemberId: "si",
+    enabled: true,
+  },
+  {
+    id: "lore-inbetweeners-beepity",
+    quote: "Be-diddy beep beep beep! Time for another Sam running pace update!",
+    category: "toast",
+    triggerTag: "general",
+    authorMemberId: "sam",
+    enabled: true,
+  },
+  {
+    id: "lore-inbetweeners-fwend",
+    quote: "Ooh, curry fwend! 👍👍",
+    category: "toast",
+    triggerTag: "general",
+    authorMemberId: "luke",
+    enabled: true,
+  },
+  {
+    id: "lore-inbetweeners-completed-it",
+    quote: "Completed it, mate. Every curry house in Sheffield.",
+    category: "reaction",
+    triggerTag: "high_score",
+    authorMemberId: "liam-draycott",
+    enabled: true,
+  },
+  {
+    id: "lore-inbetweeners-briefcase",
+    quote: "Briefcase wanker checking the £/point finance model again...",
+    category: "toast",
+    triggerTag: "general",
+    authorMemberId: "luke",
+    enabled: true,
+  },
+  {
+    id: "lore-inbetweeners-bus",
+    quote: "Bus wankers! Even James on crutches beat you to Ecclesall Road.",
+    category: "toast",
+    triggerTag: "general",
+    authorMemberId: "james",
+    enabled: true,
+  },
+  {
+    id: "lore-inbetweeners-feisty",
+    quote: "Feisty one, you are! — Spice audit complete.",
+    category: "reaction",
+    triggerTag: "high_score",
+    authorMemberId: "si",
+    enabled: true,
+  },
+  {
+    id: "lore-what-about-the",
+    quote: "What about the popadoms? What about the ginger beer? What about the wipes?!",
+    category: "reaction",
+    triggerTag: "ginger_beer",
+    authorMemberId: "luke",
+    enabled: true,
+  },
+  {
+    id: "lore-dual-wielder",
+    quote: "Dual Wielder strikes again — pure chaotic energy at the table.",
+    category: "toast",
+    triggerTag: "general",
+    authorMemberId: "liam-draycott",
+    enabled: true,
+  },
+  {
+    id: "lore-your-mum",
+    quote: "Your mum gave this curry house a 10/10.",
+    category: "reaction",
+    triggerTag: "high_score",
+    authorMemberId: "sam",
+    enabled: true,
+  },
+  {
+    id: "lore-luke-ai",
+    quote: "AI built this app while Luke got distracted by a finance chart.",
+    category: "loading",
+    triggerTag: "general",
+    authorMemberId: "luke",
     enabled: true,
   },
   {

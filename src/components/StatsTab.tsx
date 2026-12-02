@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
   Award,
@@ -13,6 +14,7 @@ import {
   Shield,
   Swords,
   Users,
+  X,
   Zap,
 } from "lucide-react";
 import {
@@ -39,6 +41,7 @@ export function StatsTab({
   onOpenCompare,
   onSelectDossier,
 }: StatsTabProps) {
+  const [inspectMember, setInspectMember] = useState<MemberPublic | null>(null);
   const visited = useMemo(
     () =>
       restaurants.filter(
@@ -464,14 +467,21 @@ export function StatsTab({
                 className="rounded-2xl bg-[#16161F] border border-white/8 p-3.5 flex items-start gap-3"
               >
                 {member.avatarImage ? (
-                  <img
-                    src={member.avatarImage}
-                    alt={member.name}
-                    className="w-12 h-12 rounded-2xl object-cover border border-[#F59E0B]/50 shrink-0"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => setInspectMember(member)}
+                    className="shrink-0 group relative"
+                    title={`View ${member.name}'s full portrait`}
+                  >
+                    <img
+                      src={member.avatarImage}
+                      alt={member.name}
+                      className="w-14 h-14 rounded-2xl object-cover border-2 border-[#F59E0B]/55 shadow-lg group-active:scale-95 transition"
+                    />
+                  </button>
                 ) : (
                   <div
-                    className="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl border border-white/10 shrink-0"
+                    className="w-14 h-14 rounded-2xl flex items-center justify-center text-2xl border border-white/10 shrink-0"
                     style={{ backgroundColor: `${member.accentColor}22` }}
                   >
                     {member.avatarEmoji}
@@ -522,6 +532,55 @@ export function StatsTab({
           )}
         </div>
       </div>
+
+      {/* Tap-to-Zoom Council Portrait Modal */}
+      <AnimatePresence>
+        {inspectMember && inspectMember.avatarImage && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            onClick={() => setInspectMember(null)}
+            className="fixed inset-0 z-[130] bg-black/90 backdrop-blur-md flex items-center justify-center p-5"
+          >
+            <motion.div
+              initial={{ scale: 0.85, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.88, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-3xl border border-[#F59E0B]/40 bg-[#121218] p-5 text-center shadow-2xl space-y-3"
+            >
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setInspectMember(null)}
+                  className="p-1.5 rounded-xl bg-white/8 text-[#A99D8C]"
+                  aria-label="Close portrait"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <img
+                src={inspectMember.avatarImage}
+                alt={inspectMember.name}
+                className="w-64 h-64 mx-auto rounded-3xl object-cover border-2 border-[#F59E0B]/60 shadow-[0_0_40px_rgba(217,56,30,0.4)]"
+              />
+              <div>
+                <p className="text-[10px] font-display uppercase tracking-[0.24em] text-[#F59E0B] font-bold">
+                  Official Council Seat
+                </p>
+                <h3 className="font-display text-2xl font-extrabold text-[#F5EFE6] mt-0.5">
+                  {inspectMember.name}
+                </h3>
+                <p className="text-sm text-[#FDE68A] font-semibold mt-0.5">
+                  {inspectMember.nickname}
+                </p>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

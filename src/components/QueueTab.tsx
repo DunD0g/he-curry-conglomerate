@@ -540,11 +540,24 @@ export function QueueTab({
                           : ""}
                       </span>
                       {restaurant.upvoteMemberIds.length > 0 && (
-                        <span>
-                          {restaurant.upvoteMemberIds
-                            .map((id) => memberMap.get(id)?.avatarEmoji ?? "🌶️")
-                            .join(" ")}
-                        </span>
+                        <div className="flex items-center -space-x-1.5">
+                          {restaurant.upvoteMemberIds.map((id) => {
+                            const um = memberMap.get(id);
+                            return um?.avatarImage ? (
+                              <img
+                                key={id}
+                                src={um.avatarImage}
+                                alt={um.shortName}
+                                title={um.name}
+                                className="w-5 h-5 rounded-full object-cover border border-[#0B0B0E]"
+                              />
+                            ) : (
+                              <span key={id} className="text-xs">
+                                {um?.avatarEmoji ?? "🌶️"}
+                              </span>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
                   </div>

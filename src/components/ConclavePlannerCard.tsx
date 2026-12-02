@@ -426,8 +426,17 @@ export function ConclavePlannerCard({
                               return (
                                 <span
                                   key={vid}
-                                  className="text-[10px] px-1.5 py-0.5 rounded-md bg-black/45 text-[#D5C9B8]"
+                                  className="inline-flex items-center gap-1 text-[10px] pl-0.5 pr-1.5 py-0.5 rounded-full bg-black/50 text-[#D5C9B8] border border-white/8"
                                 >
+                                  {vm?.avatarImage ? (
+                                    <img
+                                      src={vm.avatarImage}
+                                      alt={vm.shortName}
+                                      className="w-4 h-4 rounded-full object-cover"
+                                    />
+                                  ) : (
+                                    <span>{vm?.avatarEmoji ?? "🌶️"}</span>
+                                  )}
                                   {vm?.shortName ?? vid}
                                 </span>
                               );

@@ -521,12 +521,25 @@ async function ensureNeonInitialized(): Promise<void> {
           .onConflictDoNothing({ target: schema.loreEntries.id });
       }
     } else {
-      // Ensure all 6 Council members (including newly added Si Curry Croft) exist
+      // Ensure all 6 Council members exist & update Draycott's default nickname to Dual Wielder
       for (const m of SEED_MEMBERS) {
         await db
           .insert(schema.members)
           .values(m)
           .onConflictDoNothing({ target: schema.members.id });
+      }
+      await db.execute(sql`
+        UPDATE members
+        SET nickname = 'Dual Wielder'
+        WHERE id = 'liam-draycott' AND nickname = 'Chancellor of the Balti';
+      `);
+
+      // Seed any newly added Inbetweeners / group Sacred Texts without touching existing lore
+      for (const l of SEED_LORE) {
+        await db
+          .insert(schema.loreEntries)
+          .values(l)
+          .onConflictDoNothing({ target: schema.loreEntries.id });
       }
 
       // Cleanly remove 3 unused non-existent placeholder spots only if still queued with 0 ballots
