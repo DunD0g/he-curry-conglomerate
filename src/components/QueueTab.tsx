@@ -23,12 +23,12 @@ import type {
 } from "@/types";
 
 export const SHEFFIELD_AREAS = [
-  { name: "Ecclesall Road", postcode: "S11 8TD", lat: 53.3688, lng: -1.4998 },
-  { name: "Broomhill & Crookes", postcode: "S10 2GW", lat: 53.3802, lng: -1.4882 },
-  { name: "City & Kelham", postcode: "S1 4BS", lat: 53.3822, lng: -1.4741 },
-  { name: "Hillsborough & Spital", postcode: "S6 4HA", lat: 53.4041, lng: -1.5037 },
-  { name: "London & Abbeydale", postcode: "S2 4LT", lat: 53.3679, lng: -1.476 },
-  { name: "Woodseats", postcode: "S8 0SE", lat: 53.3446, lng: -1.4814 },
+  { name: "Ecclesall Road", postcode: "S11 8PG", lat: 53.369964, lng: -1.492363 },
+  { name: "Broomhill & Crookes", postcode: "S10 2GW", lat: 53.379976, lng: -1.481571 },
+  { name: "City & Kelham", postcode: "S1 4BT", lat: 53.383326, lng: -1.476765 },
+  { name: "Spital Hill & North", postcode: "S4 7LF", lat: 53.391247, lng: -1.459014 },
+  { name: "London & Abbeydale", postcode: "S2 4LA", lat: 53.372332, lng: -1.476538 },
+  { name: "Woodseats & South", postcode: "S8 0SH", lat: 53.339926, lng: -1.480299 },
 ];
 
 interface QueueTabProps {

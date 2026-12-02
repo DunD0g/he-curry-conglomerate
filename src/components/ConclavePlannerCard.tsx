@@ -7,10 +7,12 @@ import {
   CalendarPlus,
   Check,
   Clock,
+  Crown,
   Edit3,
-  MapPin,
+  Plus,
   Share2,
   Trash2,
+  Vote,
   X,
 } from "lucide-react";
 import type {
@@ -75,6 +77,16 @@ export function ConclavePlannerCard({
   onDataUpdated,
   onShareText,
 }: ConclavePlannerCardProps) {
+  const memberMap = useMemo(
+    () => new Map(members.map((m) => [m.id, m])),
+    [members]
+  );
+
+  const restMap = useMemo(
+    () => new Map(restaurants.map((r) => [r.id, r])),
+    [restaurants]
+  );
+
   const queued = useMemo(
     () =>
       restaurants
@@ -84,8 +96,10 @@ export function ConclavePlannerCard({
   );
 
   const [editing, setEditing] = useState(false);
-  const [restaurantId, setRestaurantId] = useState<string>(
-    conclave?.restaurantId ?? queued[0]?.id ?? ""
+  const [addingSuggestion, setAddingSuggestion] = useState(false);
+  const [suggestedVenueId, setSuggestedVenueId] = useState("");
+  const [initialRestaurantId, setInitialRestaurantId] = useState<string>(
+    queued[0]?.id ?? ""
   );
   const [eventDate, setEventDate] = useState(
     conclave?.eventDate ??
@@ -96,14 +110,45 @@ export function ConclavePlannerCard({
     conclave?.preDrinksNote ?? ""
   );
   const [saving, setSaving] = useState(false);
+  const [votingId, setVotingId] = useState<string | null>(null);
 
-  const targetRest = useMemo(
-    () => restaurants.find((r) => r.id === conclave?.restaurantId) ?? null,
-    [restaurants, conclave]
-  );
+  // Tally democratic Venue Votes (each member gets 1 vote; nobody overwrites anyone else!)
+  const venuePoll = useMemo(() => {
+    const votes = conclave?.venueVotes ?? {};
+    const grouped = new Map<string, string[]>();
+    for (const [memberId, restId] of Object.entries(votes)) {
+      const list = grouped.get(restId) ?? [];
+      list.push(memberId);
+      grouped.set(restId, list);
+    }
+
+    const items = Array.from(grouped.entries())
+      .map(([restId, voterIds]) => ({
+        restId,
+        restaurant: restMap.get(restId) ?? null,
+        voterIds,
+        count: voterIds.length,
+      }))
+      .filter((x) => x.restaurant !== null)
+      .sort((a, b) => b.count - a.count || a.restaurant!.name.localeCompare(b.restaurant!.name));
+
+    const maxVotes = items[0]?.count ?? 0;
+    const leaders = items.filter((x) => x.count === maxVotes && maxVotes > 0);
+    const isTied = leaders.length > 1;
+    const totalVotes = Object.keys(votes).length;
+
+    return { items, maxVotes, leaders, isTied, totalVotes };
+  }, [conclave?.venueVotes, restMap]);
+
+  const leadingRest =
+    !venuePoll.isTied && venuePoll.leaders[0]?.restaurant
+      ? venuePoll.leaders[0].restaurant
+      : conclave?.restaurantId
+      ? restMap.get(conclave.restaurantId) ?? null
+      : null;
 
   const openEditor = () => {
-    setRestaurantId(conclave?.restaurantId ?? queued[0]?.id ?? "");
+    setInitialRestaurantId(queued[0]?.id ?? "");
     setEventDate(
       conclave?.eventDate ??
         new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10)
@@ -121,21 +166,58 @@ export function ConclavePlannerCard({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          restaurantId: restaurantId || null,
+          // Only attach initial vote when creating a brand new Conclave; editing date/time preserves everyone's votes!
+          restaurantId: !conclave ? initialRestaurantId || null : undefined,
           eventDate,
           eventTime,
           preDrinksNote,
           resetRsvps: !conclave,
-          creatorMemberId: activeMember?.id ?? null,
+          creatorMemberId: !conclave ? activeMember?.id ?? null : null,
         }),
       });
       const json = await res.json();
       if (res.ok && json.data) {
         setEditing(false);
-        onDataUpdated(json.data, "Next Curry Night locked in — RSVPs open!");
+        onDataUpdated(
+          json.data,
+          conclave
+            ? "Curry Night date & details updated."
+            : "Next Curry Night locked in — venue poll & RSVPs open!"
+        );
       }
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleVoteVenue = async (restId: string) => {
+    if (!activeMember || votingId) return;
+    setVotingId(restId);
+    try {
+      const res = await fetch("/api/conclave", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          memberId: activeMember.id,
+          venueRestaurantId: restId,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.data) {
+        const restName = restMap.get(restId)?.name ?? "venue";
+        setAddingSuggestion(false);
+        setSuggestedVenueId("");
+        const nowVoted =
+          json.data.conclave?.venueVotes?.[activeMember.id] === restId;
+        onDataUpdated(
+          json.data,
+          nowVoted
+            ? `${activeMember.shortName} voted for ${restName}!`
+            : `${activeMember.shortName} removed their venue vote.`
+        );
+      }
+    } finally {
+      setVotingId(null);
     }
   };
 
@@ -169,6 +251,9 @@ export function ConclavePlannerCard({
   };
 
   const myRsvp = activeMember ? conclave?.rsvps[activeMember.id] : undefined;
+  const myVenueVote = activeMember
+    ? conclave?.venueVotes?.[activeMember.id]
+    : undefined;
   const inCount = conclave
     ? Object.values(conclave.rsvps).filter((v) => v === "in").length
     : 0;
@@ -190,7 +275,7 @@ export function ConclavePlannerCard({
                 Plan Next Curry Night
               </p>
               <p className="text-[11px] text-[#9E9384]">
-                Pick a date, venue & pre-drinks pub — live 5-seat RSVP
+                Set a date & vote on the venue — {members.length}-seat live poll
               </p>
             </div>
           </div>
@@ -200,22 +285,27 @@ export function ConclavePlannerCard({
         </button>
       ) : (
         <div className="rounded-3xl bg-gradient-to-br from-[#1C1812] via-[#15151F] to-[#121218] border border-[#F59E0B]/40 p-4 space-y-3 shadow-xl">
+          {/* Header Row */}
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[10px] font-display uppercase tracking-[0.22em] text-[#F59E0B] font-bold flex items-center gap-1">
-                <Calendar className="w-3 h-3" /> Next Conclave · {inCount}/5 In
+                <Calendar className="w-3 h-3" /> Next Conclave · {inCount}/
+                {members.length} In
               </p>
               <h3 className="font-display text-lg font-extrabold text-[#F5EFE6] mt-0.5 truncate">
-                {targetRest?.name ?? "Venue TBC"}
+                {venuePoll.isTied
+                  ? `Tied: ${venuePoll.leaders
+                      .map((l) => l.restaurant?.name)
+                      .join(" vs ")}`
+                  : leadingRest?.name ?? "Vote for Venue Below"}
               </h3>
               <p className="text-xs text-[#C7BCAE] flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5">
                 <span className="font-mono-num text-[#FDE68A] font-semibold">
                   {conclave.eventDate} · {conclave.eventTime}
                 </span>
-                {targetRest && (
-                  <span className="flex items-center gap-0.5 text-[#A99D8C]">
-                    <MapPin className="w-3 h-3 text-[#D9381E]" />
-                    {targetRest.area}
+                {venuePoll.isTied && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#F59E0B]/20 text-[#FDE68A] font-bold">
+                    ⚖️ Break the Tie!
                   </span>
                 )}
               </p>
@@ -229,14 +319,144 @@ export function ConclavePlannerCard({
               type="button"
               onClick={openEditor}
               className="p-2 rounded-xl bg-white/8 text-[#A99D8C] hover:text-[#F5EFE6]"
-              aria-label="Edit Curry Night plan"
+              aria-label="Edit Curry Night date and time"
             >
               <Edit3 className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          {/* 5-Seat Live RSVP Row */}
-          <div className="grid grid-cols-5 gap-1.5">
+          {/* === DEMOCRATIC VENUE VOTING POLL === */}
+          <div className="rounded-2xl bg-[#0D0D14]/90 border border-white/8 p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] uppercase tracking-wider font-bold text-[#F59E0B] flex items-center gap-1">
+                <Vote className="w-3.5 h-3.5" /> Venue Vote (
+                {venuePoll.totalVotes}/{members.length} Voted)
+              </span>
+              <button
+                type="button"
+                onClick={() => setAddingSuggestion(!addingSuggestion)}
+                className="text-[10px] font-bold text-[#FDE68A] bg-white/8 hover:bg-white/12 px-2 py-1 rounded-lg flex items-center gap-1"
+              >
+                <Plus className="w-3 h-3" />
+                Suggest Spot
+              </button>
+            </div>
+
+            {/* Add / Nominate New Candidate Venue */}
+            {addingSuggestion && (
+              <div className="flex gap-1.5 pt-1">
+                <select
+                  value={suggestedVenueId}
+                  onChange={(e) => setSuggestedVenueId(e.target.value)}
+                  className="flex-1 rounded-xl bg-[#161622] border border-[#F59E0B]/40 px-2.5 py-2 text-xs text-[#F5EFE6] outline-none"
+                >
+                  <option value="">Pick a Sheffield spot to nominate...</option>
+                  {restaurants.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name} ({r.area})
+                      {r.isByob ? " · BYOB" : ""}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!suggestedVenueId || votingId !== null}
+                  onClick={() =>
+                    suggestedVenueId && void handleVoteVenue(suggestedVenueId)
+                  }
+                  className="px-3 py-2 rounded-xl bg-[#F59E0B] text-[#0B0B0E] text-xs font-extrabold disabled:opacity-40"
+                >
+                  Vote
+                </button>
+              </div>
+            )}
+
+            {/* Candidate List */}
+            {venuePoll.items.length === 0 ? (
+              <p className="text-[11px] text-[#8B8071] py-1">
+                No venues nominated yet — tap <strong>Suggest Spot</strong> to
+                start the vote!
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {venuePoll.items.map((item) => {
+                  const isMine = myVenueVote === item.restId;
+                  const isLeader =
+                    !venuePoll.isTied && item.count === venuePoll.maxVotes;
+                  const pct =
+                    venuePoll.totalVotes > 0
+                      ? Math.round((item.count / venuePoll.totalVotes) * 100)
+                      : 0;
+
+                  return (
+                    <button
+                      key={item.restId}
+                      type="button"
+                      disabled={votingId !== null}
+                      onClick={() => void handleVoteVenue(item.restId)}
+                      className={`w-full rounded-xl border p-2.5 text-left transition relative overflow-hidden active:scale-[0.99] ${
+                        isMine
+                          ? "border-[#F59E0B] bg-[#F59E0B]/12"
+                          : "border-white/8 bg-[#15151E] hover:border-white/20"
+                      }`}
+                    >
+                      {/* Subtle progress fill */}
+                      <div
+                        style={{ width: `${pct}%` }}
+                        className={`absolute inset-y-0 left-0 pointer-events-none transition-all duration-300 ${
+                          isMine ? "bg-[#F59E0B]/15" : "bg-white/[0.04]"
+                        }`}
+                      />
+                      <div className="relative z-10 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            {isLeader && (
+                              <Crown className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
+                            )}
+                            <span className="text-xs font-bold text-[#F5EFE6] truncate">
+                              {item.restaurant!.name}
+                            </span>
+                            <span className="text-[10px] text-[#8B8071] truncate">
+                              · {item.restaurant!.area}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1 mt-1">
+                            {item.voterIds.map((vid) => {
+                              const vm = memberMap.get(vid);
+                              return (
+                                <span
+                                  key={vid}
+                                  className="text-[10px] px-1.5 py-0.5 rounded-md bg-black/45 text-[#D5C9B8]"
+                                >
+                                  {vm?.shortName ?? vid}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <span
+                            className={`font-mono-num text-sm font-extrabold ${
+                              isMine ? "text-[#F59E0B]" : "text-[#F5EFE6]"
+                            }`}
+                          >
+                            {item.count}
+                          </span>
+                          <span className="block text-[9px] uppercase tracking-wider text-[#9E9384]">
+                            {isMine ? "Your Vote" : "Vote"}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 6-Seat Live Attendance RSVP Grid */}
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
             {members.map((m) => {
               const st = conclave.rsvps[m.id];
               return (
@@ -252,7 +472,7 @@ export function ConclavePlannerCard({
                       : "bg-[#0D0D13] border-white/8 opacity-55"
                   }`}
                 >
-                  <div className="text-sm leading-none">
+                  <div className="text-xs leading-none">
                     {st === "in"
                       ? "✅"
                       : st === "maybe"
@@ -300,8 +520,8 @@ export function ConclavePlannerCard({
               type="button"
               onClick={() =>
                 downloadIcs(
-                  `Curry Conglomerate: ${targetRest?.name ?? "Sheffield Curry Night"}`,
-                  targetRest?.address ?? "Sheffield",
+                  `Curry Conglomerate: ${leadingRest?.name ?? "Sheffield Curry Night"}`,
+                  leadingRest?.address ?? "Sheffield",
                   conclave.preDrinksNote
                     ? `Pre-drinks: ${conclave.preDrinksNote}`
                     : "Official Sheffield Curry Council Conclave.",
@@ -319,16 +539,26 @@ export function ConclavePlannerCard({
             <button
               type="button"
               onClick={() => {
-                const msg = `🌶️ NEXT CURRY NIGHT LOCKED IN\n📍 *${
-                  targetRest?.name ?? "TBC"
-                }* (${targetRest?.address ?? "Sheffield"})\n🗓️ ${
-                  conclave.eventDate
-                } @ ${conclave.eventTime}${
-                  conclave.preDrinksNote
-                    ? `\n🍺 Pre-drinks: ${conclave.preDrinksNote}`
+                const pollSummary = venuePoll.items
+                  .map(
+                    (i) =>
+                      `• ${i.restaurant?.name}: ${i.count} vote${
+                        i.count === 1 ? "" : "s"
+                      }`
+                  )
+                  .join("\n");
+                const msg = `🌶️ NEXT CURRY NIGHT (${conclave.eventDate} @ ${
+                  conclave.eventTime
+                })\n${
+                  pollSummary
+                    ? `🗳️ Venue Poll:\n${pollSummary}\n`
                     : ""
-                }\n✅ ${inCount}/5 In — RSVP on the app!`;
-                onShareText(msg, "Next Curry Night");
+                }${
+                  conclave.preDrinksNote
+                    ? `🍺 Pre-drinks: ${conclave.preDrinksNote}\n`
+                    : ""
+                }✅ ${inCount}/${members.length} In — cast your venue vote & RSVP!`;
+                onShareText(msg, "Next Curry Night Poll");
               }}
               title="Share to WhatsApp"
               className="p-2 rounded-xl bg-white/8 border border-white/12 text-[#F5EFE6]"
@@ -340,7 +570,7 @@ export function ConclavePlannerCard({
         </div>
       )}
 
-      {/* Scheduler Modal */}
+      {/* Scheduler Modal (Date / Time / Pre-Drinks — NEVER overwrites other members' venue votes!) */}
       <AnimatePresence>
         {editing && (
           <motion.div
@@ -365,7 +595,9 @@ export function ConclavePlannerCard({
                     Conclave Scheduler
                   </p>
                   <h3 className="font-display text-lg font-bold text-[#F5EFE6]">
-                    Schedule Next Curry Night
+                    {conclave
+                      ? "Edit Date & Pre-Drinks"
+                      : "Schedule Next Curry Night"}
                   </h3>
                 </div>
                 <button
@@ -377,24 +609,26 @@ export function ConclavePlannerCard({
                 </button>
               </div>
 
-              <div>
-                <label className="text-[11px] uppercase tracking-wider text-[#A99D8C] block mb-1">
-                  Target Curry House
-                </label>
-                <select
-                  value={restaurantId}
-                  onChange={(e) => setRestaurantId(e.target.value)}
-                  className="w-full rounded-xl bg-[#0B0B0E] border border-white/15 px-3 py-2.5 text-xs text-[#F5EFE6] outline-none"
-                >
-                  <option value="">Venue TBC</option>
-                  {restaurants.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name} ({r.area})
-                      {r.boostCount > 0 ? " ⚡" : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {!conclave && (
+                <div>
+                  <label className="text-[11px] uppercase tracking-wider text-[#A99D8C] block mb-1">
+                    Your Opening Venue Nomination
+                  </label>
+                  <select
+                    value={initialRestaurantId}
+                    onChange={(e) => setInitialRestaurantId(e.target.value)}
+                    className="w-full rounded-xl bg-[#0B0B0E] border border-white/15 px-3 py-2.5 text-xs text-[#F5EFE6] outline-none"
+                  >
+                    <option value="">Open Poll (No initial nomination)</option>
+                    {restaurants.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} ({r.area})
+                        {r.boostCount > 0 ? " ⚡" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
@@ -451,7 +685,11 @@ export function ConclavePlannerCard({
                   className="flex-1 py-3 rounded-2xl bg-gradient-to-r from-[#D9381E] to-[#B91C1C] text-white font-display font-bold uppercase tracking-wider text-xs flex items-center justify-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />
-                  {saving ? "Locking In..." : "Lock In Curry Night"}
+                  {saving
+                    ? "Saving..."
+                    : conclave
+                    ? "Save Details"
+                    : "Open Conclave Poll"}
                 </button>
               </div>
             </motion.form>

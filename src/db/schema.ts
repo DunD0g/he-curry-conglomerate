@@ -159,6 +159,7 @@ export const conclave = pgTable("conclave", {
   eventTime: text("event_time").notNull().default("19:30"),
   preDrinksNote: text("pre_drinks_note"),
   rsvpsJson: text("rsvps_json").notNull().default("{}"), // JSON map: memberId -> "in" | "maybe" | "out"
+  venueVotesJson: text("venue_votes_json").notNull().default("{}"), // JSON map: memberId -> restaurantId
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

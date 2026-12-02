@@ -135,9 +135,9 @@ export function CouncilRosterModal({
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      {member.isWoody ? (
+                      {member.avatarImage ? (
                         <img
-                          src="/images/woody-liam-curry.jpg"
+                          src={member.avatarImage}
                           alt={member.name}
                           className="w-11 h-11 rounded-xl object-cover border border-[#F59E0B]/45"
                         />
@@ -191,7 +191,7 @@ export function CouncilRosterModal({
                           />
                         </div>
 
-                        {!member.isWoody && (
+                        {!member.avatarImage && (
                           <div>
                             <label className="text-[11px] uppercase tracking-wider text-[#A99D8C] block mb-1.5">
                               Seat Sigil

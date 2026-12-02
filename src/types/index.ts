@@ -4,6 +4,7 @@ export interface MemberPublic {
   shortName: string;
   nickname: string;
   avatarEmoji: string;
+  avatarImage: string | null;
   isWoody: boolean;
   accentColor: string;
   hasPin: boolean;
@@ -72,6 +73,7 @@ export interface ConclavePlan {
   eventTime: string;
   preDrinksNote: string | null;
   rsvps: Record<string, RsvpStatus>;
+  venueVotes: Record<string, string>; // memberId -> restaurantId
 }
 
 export interface RestaurantRecord {

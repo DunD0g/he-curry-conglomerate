@@ -4,6 +4,7 @@ import {
   getBootstrapData,
   saveConclavePlan,
   setConclaveRsvp,
+  voteConclaveVenue,
 } from "@/db/store";
 import type { RsvpStatus } from "@/types";
 
@@ -51,17 +52,30 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   try {
     const body = await req.json();
-    const { memberId, status } = body as {
+    const { memberId, status, venueRestaurantId } = body as {
       memberId?: string;
       status?: RsvpStatus;
+      venueRestaurantId?: string | null;
     };
 
-    if (
-      !memberId ||
-      (status !== "in" && status !== "maybe" && status !== "out")
-    ) {
+    if (!memberId) {
       return NextResponse.json(
-        { error: "memberId and valid RSVP status (in/maybe/out) required" },
+        { error: "memberId is required" },
+        { status: 400 }
+      );
+    }
+
+    // Mode 1: Cast / toggle a member's Next Curry Night Venue Vote
+    if (venueRestaurantId !== undefined) {
+      await voteConclaveVenue(memberId, venueRestaurantId);
+      const data = await getBootstrapData();
+      return NextResponse.json({ ok: true, data });
+    }
+
+    // Mode 2: Update RSVP attendance (in / maybe / out)
+    if (status !== "in" && status !== "maybe" && status !== "out") {
+      return NextResponse.json(
+        { error: "Valid RSVP status (in/maybe/out) or venueRestaurantId required" },
         { status: 400 }
       );
     }
@@ -70,9 +84,9 @@ export async function PATCH(req: NextRequest) {
     const data = await getBootstrapData();
     return NextResponse.json({ ok: true, data });
   } catch (err) {
-    console.error("RSVP error:", err);
+    console.error("Conclave patch error:", err);
     return NextResponse.json(
-      { error: "Failed to update RSVP" },
+      { error: "Failed to update Conclave" },
       { status: 500 }
     );
   }

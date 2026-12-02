@@ -367,9 +367,17 @@ export function CurryConglomerateApp({
               <button
                 type="button"
                 onClick={() => setIdentityModalOpen(true)}
-                className="flex items-center gap-1.5 pl-2.5 pr-2.5 py-1.5 rounded-xl bg-[#181822] border border-[#F59E0B]/30 text-xs font-bold text-[#F5EFE6] active:scale-95 transition"
+                className="flex items-center gap-1.5 pl-2 pr-2.5 py-1.5 rounded-xl bg-[#181822] border border-[#F59E0B]/30 text-xs font-bold text-[#F5EFE6] active:scale-95 transition"
               >
-                <span>{activeMember?.avatarEmoji ?? "👤"}</span>
+                {activeMember?.avatarImage ? (
+                  <img
+                    src={activeMember.avatarImage}
+                    alt={activeMember.name}
+                    className="w-5 h-5 rounded-md object-cover border border-[#F59E0B]/40"
+                  />
+                ) : (
+                  <span>{activeMember?.avatarEmoji ?? "👤"}</span>
+                )}
                 <span className="max-w-[68px] truncate">
                   {activeMember?.shortName ?? "Seat"}
                 </span>

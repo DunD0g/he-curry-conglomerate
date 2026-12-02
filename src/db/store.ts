@@ -4,6 +4,8 @@ import path from "path";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb, isDatabaseConfigured, schema } from "./index";
 import {
+  getMemberAvatarImage,
+  REMOVED_PLACEHOLDER_RESTAURANT_IDS,
   SEED_BALLOTS,
   SEED_BOOSTS,
   SEED_LORE,
@@ -44,7 +46,7 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
 
 interface LocalVaultData {
   members: Array<
-    Omit<MemberPublic, "boostedRestaurantId"> & {
+    Omit<MemberPublic, "boostedRestaurantId" | "avatarImage"> & {
       pinHash: string | null;
     }
   >;
@@ -140,14 +142,71 @@ function readLocalVault(): LocalVaultData {
     };
 
     let dirty = false;
-    const existingIds = new Set(vault.restaurants.map((r) => r.id));
     const now = new Date().toISOString();
-    for (const seedRest of SEED_RESTAURANTS) {
-      if (!existingIds.has(seedRest.id)) {
-        vault.restaurants.push({ ...seedRest, createdAt: now });
+
+    // Ensure all 6 members (including Si Curry Croft) exist
+    const memberIds = new Set(vault.members.map((m) => m.id));
+    for (const sm of SEED_MEMBERS) {
+      if (!memberIds.has(sm.id)) {
+        vault.members.push({
+          id: sm.id,
+          name: sm.name,
+          shortName: sm.shortName,
+          nickname: sm.nickname,
+          avatarEmoji: sm.avatarEmoji,
+          isWoody: sm.isWoody,
+          accentColor: sm.accentColor,
+          pinHash: sm.pinHash,
+          hasPin: Boolean(sm.pinHash),
+        });
         dirty = true;
       }
     }
+
+    // Remove unused non-existent placeholder spots & update verified Sheffield coordinates
+    const ballotRestIds = new Set(vault.ballots.map((b) => b.restaurantId));
+    const removedSet = new Set(REMOVED_PLACEHOLDER_RESTAURANT_IDS);
+    const beforeLen = vault.restaurants.length;
+    vault.restaurants = vault.restaurants.filter(
+      (r) =>
+        !(
+          removedSet.has(r.id) &&
+          r.status === "queued" &&
+          !ballotRestIds.has(r.id)
+        )
+    );
+    if (vault.restaurants.length !== beforeLen) dirty = true;
+
+    const restById = new Map(vault.restaurants.map((r) => [r.id, r]));
+    for (const seedRest of SEED_RESTAURANTS) {
+      const existing = restById.get(seedRest.id);
+      if (!existing) {
+        vault.restaurants.push({ ...seedRest, createdAt: now });
+        dirty = true;
+      } else if (
+        existing.lat !== seedRest.lat ||
+        existing.lng !== seedRest.lng ||
+        existing.address !== seedRest.address ||
+        existing.postcode !== seedRest.postcode ||
+        existing.area !== seedRest.area
+      ) {
+        existing.name = seedRest.name;
+        existing.address = seedRest.address;
+        existing.area = seedRest.area;
+        existing.postcode = seedRest.postcode;
+        existing.lat = seedRest.lat;
+        existing.lng = seedRest.lng;
+        dirty = true;
+      }
+    }
+
+    if (vault.conclave && !vault.conclave.venueVotes) {
+      vault.conclave.venueVotes = vault.conclave.restaurantId
+        ? { "liam-bagge": vault.conclave.restaurantId }
+        : {};
+      dirty = true;
+    }
+
     if (dirty) writeLocalVault(vault);
     return vault;
   } catch {
@@ -169,7 +228,7 @@ function writeLocalVault(data: LocalVaultData): void {
 
 function assembleBootstrap(
   storageMode: "neon-postgres" | "local-vault",
-  members: Omit<MemberPublic, "boostedRestaurantId">[],
+  members: Omit<MemberPublic, "boostedRestaurantId" | "avatarImage">[],
   restaurants: RestaurantRecord[],
   ballots: BallotRecord[],
   upvotes: Array<{ restaurantId: string; memberId: string }>,
@@ -226,6 +285,7 @@ function assembleBootstrap(
 
   const fullMembers: MemberPublic[] = members.map((m) => ({
     ...m,
+    avatarImage: getMemberAvatarImage(m.id),
     boostedRestaurantId: boostByMember.get(m.id) ?? null,
   }));
 
@@ -396,8 +456,14 @@ async function ensureNeonInitialized(): Promise<void> {
         event_time text NOT NULL DEFAULT '19:30',
         pre_drinks_note text,
         rsvps_json text NOT NULL DEFAULT '{}',
+        venue_votes_json text NOT NULL DEFAULT '{}',
         updated_at timestamp NOT NULL DEFAULT now()
       );
+    `);
+
+    await db.execute(sql`
+      ALTER TABLE conclave
+      ADD COLUMN IF NOT EXISTS venue_votes_json text NOT NULL DEFAULT '{}';
     `);
 
     await db.execute(sql`
@@ -455,16 +521,92 @@ async function ensureNeonInitialized(): Promise<void> {
           .onConflictDoNothing({ target: schema.loreEntries.id });
       }
     } else {
+      // Ensure all 6 Council members (including newly added Si Curry Croft) exist
+      for (const m of SEED_MEMBERS) {
+        await db
+          .insert(schema.members)
+          .values(m)
+          .onConflictDoNothing({ target: schema.members.id });
+      }
+
+      // Cleanly remove 3 unused non-existent placeholder spots only if still queued with 0 ballots
+      for (const placeholderId of REMOVED_PLACEHOLDER_RESTAURANT_IDS) {
+        await db.execute(sql`
+          DELETE FROM restaurants
+          WHERE id = ${placeholderId}
+            AND status = 'queued'
+            AND NOT EXISTS (SELECT 1 FROM ballots WHERE ballots.restaurant_id = restaurants.id);
+        `);
+      }
+
+      // Sync official Ordnance Survey coordinates & real Sheffield addresses without touching status/ballots/photos/votes!
       const existingRests = await db
-        .select({ id: schema.restaurants.id })
+        .select({
+          id: schema.restaurants.id,
+          lat: schema.restaurants.lat,
+          lng: schema.restaurants.lng,
+          address: schema.restaurants.address,
+          postcode: schema.restaurants.postcode,
+          area: schema.restaurants.area,
+        })
         .from(schema.restaurants);
-      const existingSet = new Set(existingRests.map((r) => r.id));
+      const existingMap = new Map(existingRests.map((r) => [r.id, r]));
+
       for (const r of SEED_RESTAURANTS) {
-        if (!existingSet.has(r.id)) {
+        const cur = existingMap.get(r.id);
+        if (!cur) {
           await db
             .insert(schema.restaurants)
             .values(r)
             .onConflictDoNothing({ target: schema.restaurants.id });
+        } else if (
+          Math.abs(cur.lat - r.lat) > 0.00001 ||
+          Math.abs(cur.lng - r.lng) > 0.00001 ||
+          cur.address !== r.address ||
+          cur.postcode !== r.postcode ||
+          cur.area !== r.area
+        ) {
+          await db
+            .update(schema.restaurants)
+            .set({
+              name: r.name,
+              address: r.address,
+              area: r.area,
+              postcode: r.postcode,
+              lat: r.lat,
+              lng: r.lng,
+            })
+            .where(eq(schema.restaurants.id, r.id));
+        }
+      }
+
+      // Migrate existing Conclave into fair Venue Voting Poll preserving both Liam's and Sam's picks
+      const [existingConclave] = await db
+        .select()
+        .from(schema.conclave)
+        .where(eq(schema.conclave.id, "next"))
+        .limit(1);
+      if (existingConclave) {
+        const curVotes = safeJsonParse<Record<string, string>>(
+          existingConclave.venueVotesJson,
+          {}
+        );
+        if (Object.keys(curVotes).length === 0 && existingConclave.restaurantId) {
+          const seededVotes: Record<string, string> = {
+            "liam-bagge": existingConclave.restaurantId,
+          };
+          const [samBoost] = await db
+            .select()
+            .from(schema.boosts)
+            .where(eq(schema.boosts.memberId, "sam"))
+            .limit(1);
+          if (samBoost && samBoost.restaurantId !== existingConclave.restaurantId) {
+            seededVotes["sam"] = samBoost.restaurantId;
+          }
+          await db
+            .update(schema.conclave)
+            .set({ venueVotesJson: JSON.stringify(seededVotes) })
+            .where(eq(schema.conclave.id, "next"));
         }
       }
     }
@@ -673,6 +815,10 @@ export async function getBootstrapData(): Promise<AppBootstrapPayload> {
         preDrinksNote: conclaveRow.preDrinksNote,
         rsvps: safeJsonParse<Record<string, RsvpStatus>>(
           conclaveRow.rsvpsJson,
+          {}
+        ),
+        venueVotes: safeJsonParse<Record<string, string>>(
+          conclaveRow.venueVotesJson,
           {}
         ),
       }
@@ -1280,9 +1426,29 @@ export async function deleteDish(dishId: string): Promise<boolean> {
   return true;
 }
 
-// === NEXT CURRY NIGHT CONCLAVE PLANNER & RSVP ===
+function computeLeadingVenue(
+  venueVotes: Record<string, string>,
+  fallbackId: string | null
+): string | null {
+  const counts = new Map<string, number>();
+  for (const restId of Object.values(venueVotes)) {
+    counts.set(restId, (counts.get(restId) ?? 0) + 1);
+  }
+  if (counts.size === 0) return fallbackId;
+  let bestId: string | null = null;
+  let bestCount = -1;
+  for (const [id, count] of counts.entries()) {
+    if (count > bestCount) {
+      bestCount = count;
+      bestId = id;
+    }
+  }
+  return bestId;
+}
+
+// === NEXT CURRY NIGHT CONCLAVE PLANNER, VENUE VOTE POLL & RSVP ===
 export async function saveConclavePlan(input: {
-  restaurantId: string | null;
+  restaurantId?: string | null;
   eventDate: string;
   eventTime: string;
   preDrinksNote?: string | null;
@@ -1296,16 +1462,26 @@ export async function saveConclavePlan(input: {
 
   if (!isDatabaseConfigured()) {
     const vault = readLocalVault();
-    const rsvps = input.resetRsvps
-      ? initialRsvps
-      : { ...(vault.conclave?.rsvps ?? {}), ...initialRsvps };
+    const prevRsvps = input.resetRsvps ? {} : vault.conclave?.rsvps ?? {};
+    const rsvps = { ...prevRsvps, ...initialRsvps };
+    const venueVotes = input.resetRsvps
+      ? {}
+      : { ...(vault.conclave?.venueVotes ?? {}) };
+    if (input.creatorMemberId && input.restaurantId) {
+      venueVotes[input.creatorMemberId] = input.restaurantId;
+    }
+    const leadingId = computeLeadingVenue(
+      venueVotes,
+      input.restaurantId ?? vault.conclave?.restaurantId ?? null
+    );
     const plan: ConclavePlan = {
       id: "next",
-      restaurantId: input.restaurantId,
+      restaurantId: leadingId,
       eventDate: input.eventDate,
       eventTime: input.eventTime,
       preDrinksNote: input.preDrinksNote?.trim() || null,
       rsvps,
+      venueVotes,
     };
     vault.conclave = plan;
     writeLocalVault(vault);
@@ -1326,37 +1502,101 @@ export async function saveConclavePlan(input: {
     ? initialRsvps
     : { ...prevRsvps, ...initialRsvps };
 
+  const prevVotes = existing
+    ? safeJsonParse<Record<string, string>>(existing.venueVotesJson, {})
+    : {};
+  const nextVotes = input.resetRsvps ? {} : { ...prevVotes };
+  if (input.creatorMemberId && input.restaurantId) {
+    nextVotes[input.creatorMemberId] = input.restaurantId;
+  }
+  const leadingId = computeLeadingVenue(
+    nextVotes,
+    input.restaurantId ?? existing?.restaurantId ?? null
+  );
+
   await db
     .insert(schema.conclave)
     .values({
       id: "next",
-      restaurantId: input.restaurantId,
+      restaurantId: leadingId,
       eventDate: input.eventDate,
       eventTime: input.eventTime,
       preDrinksNote: input.preDrinksNote?.trim() || null,
       rsvpsJson: JSON.stringify(nextRsvps),
+      venueVotesJson: JSON.stringify(nextVotes),
       updatedAt: new Date(),
     })
     .onConflictDoUpdate({
       target: schema.conclave.id,
       set: {
-        restaurantId: input.restaurantId,
+        restaurantId: leadingId,
         eventDate: input.eventDate,
         eventTime: input.eventTime,
         preDrinksNote: input.preDrinksNote?.trim() || null,
         rsvpsJson: JSON.stringify(nextRsvps),
+        venueVotesJson: JSON.stringify(nextVotes),
         updatedAt: new Date(),
       },
     });
 
   return {
     id: "next",
-    restaurantId: input.restaurantId,
+    restaurantId: leadingId,
     eventDate: input.eventDate,
     eventTime: input.eventTime,
     preDrinksNote: input.preDrinksNote?.trim() || null,
     rsvps: nextRsvps,
+    venueVotes: nextVotes,
   };
+}
+
+export async function voteConclaveVenue(
+  memberId: string,
+  restaurantId: string | null
+): Promise<boolean> {
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    if (!vault.conclave) return false;
+    const votes = { ...(vault.conclave.venueVotes ?? {}) };
+    if (!restaurantId || votes[memberId] === restaurantId) {
+      delete votes[memberId];
+    } else {
+      votes[memberId] = restaurantId;
+    }
+    vault.conclave.venueVotes = votes;
+    vault.conclave.restaurantId = computeLeadingVenue(votes, null);
+    writeLocalVault(vault);
+    return true;
+  }
+
+  const db = await getReadyDb();
+  const [existing] = await db
+    .select()
+    .from(schema.conclave)
+    .where(eq(schema.conclave.id, "next"))
+    .limit(1);
+  if (!existing) return false;
+
+  const votes = safeJsonParse<Record<string, string>>(
+    existing.venueVotesJson,
+    {}
+  );
+  if (!restaurantId || votes[memberId] === restaurantId) {
+    delete votes[memberId];
+  } else {
+    votes[memberId] = restaurantId;
+  }
+  const leadingId = computeLeadingVenue(votes, null);
+
+  await db
+    .update(schema.conclave)
+    .set({
+      venueVotesJson: JSON.stringify(votes),
+      restaurantId: leadingId,
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.conclave.id, "next"));
+  return true;
 }
 
 export async function setConclaveRsvp(

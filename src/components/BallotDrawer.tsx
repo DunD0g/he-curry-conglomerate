@@ -68,7 +68,7 @@ export function BallotDrawer({
   const [priceManualOverride, setPriceManualOverride] = useState(false);
   const [showBillSplit, setShowBillSplit] = useState(false);
   const [totalBill, setTotalBill] = useState("");
-  const [splitDiners, setSplitDiners] = useState("5");
+  const [splitDiners, setSplitDiners] = useState("6");
   const [hotWipesProvided, setHotWipesProvided] = useState<boolean | null>(true);
   const [mintsProvided, setMintsProvided] = useState(true);
   const [afterCareNote, setAfterCareNote] = useState("");

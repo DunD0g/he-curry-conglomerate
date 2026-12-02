@@ -424,7 +424,7 @@ export function RestaurantDossierModal({
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-5 gap-1.5">
+                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                         {members.map((m) => {
                           const b = restaurant.ballots.find(
                             (x) => x.memberId === m.id
@@ -441,9 +441,17 @@ export function RestaurantDossierModal({
                                   : "bg-[#0D0D13] border-white/6 opacity-55"
                               }`}
                             >
-                              <div className="text-base leading-none mb-1">
-                                {m.avatarEmoji}
-                              </div>
+                              {m.avatarImage ? (
+                                <img
+                                  src={m.avatarImage}
+                                  alt={m.name}
+                                  className="w-6 h-6 rounded-md object-cover mx-auto mb-1 border border-[#F59E0B]/40"
+                                />
+                              ) : (
+                                <div className="text-base leading-none mb-1">
+                                  {m.avatarEmoji}
+                                </div>
+                              )}
                               <div className="text-[10px] font-bold text-[#F5EFE6] truncate">
                                 {m.shortName}
                               </div>
@@ -564,9 +572,9 @@ export function RestaurantDossierModal({
                             >
                               <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-2 min-w-0">
-                                  {m?.isWoody ? (
+                                  {m?.avatarImage ? (
                                     <img
-                                      src="/images/woody-liam-curry.jpg"
+                                      src={m.avatarImage}
                                       alt={m.name}
                                       className="w-8 h-8 rounded-lg object-cover border border-[#F59E0B]/40"
                                     />
@@ -818,9 +826,9 @@ export function RestaurantDossierModal({
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
-                              {author?.isWoody ? (
+                              {author?.avatarImage ? (
                                 <img
-                                  src="/images/woody-liam-curry.jpg"
+                                  src={author.avatarImage}
                                   alt={author.name}
                                   className="w-7 h-7 rounded-lg object-cover border border-[#F59E0B]/40"
                                 />

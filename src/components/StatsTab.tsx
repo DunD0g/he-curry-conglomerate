@@ -144,7 +144,7 @@ export function StatsTab({
     const allDishes = restaurants.flatMap((r) => r.dishes);
     const anyBoost = members.some((m) => Boolean(m.boostedRestaurantId));
     const fullQuorum = restaurants.some(
-      (r) => r.status === "visited" && r.stats.ballotsCast >= 5
+      (r) => r.status === "visited" && r.stats.ballotsCast >= members.length
     );
 
     return [
@@ -179,8 +179,8 @@ export function StatsTab({
         unlocked: allPhotos.length > 0,
       },
       {
-        title: "Full 5/5 Quorum",
-        desc: "All 5 lads rate the same spot",
+        title: `Full ${members.length}/${members.length} Quorum`,
+        desc: `All ${members.length} seats rate the same spot`,
         icon: "👑",
         unlocked: fullQuorum,
       },
@@ -441,7 +441,7 @@ export function StatsTab({
           <Shield className="w-5 h-5 text-[#F59E0B]" />
           <div>
             <p className="text-[10px] font-display uppercase tracking-[0.22em] text-[#F59E0B] font-bold">
-              The 5 Council Seats
+              The {members.length} Council Seats
             </p>
             <h2 className="font-display text-lg font-bold text-[#F5EFE6]">
               Member Profiles & Boost Bars™
@@ -463,9 +463,9 @@ export function StatsTab({
                 key={member.id}
                 className="rounded-2xl bg-[#16161F] border border-white/8 p-3.5 flex items-start gap-3"
               >
-                {member.isWoody ? (
+                {member.avatarImage ? (
                   <img
-                    src="/images/woody-liam-curry.jpg"
+                    src={member.avatarImage}
                     alt={member.name}
                     className="w-12 h-12 rounded-2xl object-cover border border-[#F59E0B]/50 shrink-0"
                   />

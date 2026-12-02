@@ -143,9 +143,9 @@ export function IdentityPickerModal({
                             : "bg-[#191922] border-white/8 hover:border-[#F59E0B]/35"
                         }`}
                       >
-                        {member.isWoody ? (
+                        {member.avatarImage ? (
                           <img
-                            src="/images/woody-liam-curry.jpg"
+                            src={member.avatarImage}
                             alt={member.name}
                             className="w-11 h-11 rounded-xl object-cover border border-[#F59E0B]/50 shrink-0"
                           />
