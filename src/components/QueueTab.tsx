@@ -23,12 +23,14 @@ import type {
 } from "@/types";
 
 export const SHEFFIELD_AREAS = [
+  { name: "Hillsborough & S6", postcode: "S6 2BY", lat: 53.403156, lng: -1.500062 },
   { name: "Ecclesall Road", postcode: "S11 8PG", lat: 53.369964, lng: -1.492363 },
   { name: "Broomhill & Crookes", postcode: "S10 2GW", lat: 53.379976, lng: -1.481571 },
-  { name: "City & Kelham", postcode: "S1 4BT", lat: 53.383326, lng: -1.476765 },
-  { name: "Spital Hill & North", postcode: "S4 7LF", lat: 53.391247, lng: -1.459014 },
+  { name: "City & Kelham", postcode: "S3 8UH", lat: 53.387667, lng: -1.474622 },
   { name: "London & Abbeydale", postcode: "S2 4LA", lat: 53.372332, lng: -1.476538 },
+  { name: "Dore & Totley", postcode: "S17 3LB", lat: 53.329889, lng: -1.515452 },
   { name: "Woodseats & South", postcode: "S8 0SH", lat: 53.339926, lng: -1.480299 },
+  { name: "East & North Sheffield", postcode: "S9 3RP", lat: 53.394104, lng: -1.431669 },
 ];
 
 interface QueueTabProps {
@@ -351,7 +353,7 @@ export function QueueTab({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search 20 Sheffield spots, dishes, postcodes..."
+            placeholder={`Search ${allQueued.length} Sheffield spots, dishes, postcodes...`}
             className="w-full rounded-2xl bg-[#14141C] border border-white/10 pl-10 pr-9 py-2.5 text-xs text-[#F5EFE6] placeholder:text-[#7D7366] outline-none focus:border-[#F59E0B]/60"
           />
           {search && (

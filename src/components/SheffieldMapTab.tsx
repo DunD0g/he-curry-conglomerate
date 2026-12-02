@@ -21,13 +21,14 @@ interface SheffieldMapTabProps {
 }
 
 const NEIGHBORHOODS = [
-  { label: "All Sheffield", lat: 53.371, lng: -1.482, zoom: 12 },
+  { label: "All Sheffield", lat: 53.376, lng: -1.478, zoom: 12 },
+  { label: "Hillsborough & S6", lat: 53.401, lng: -1.504, zoom: 14 },
   { label: "Ecclesall Rd", lat: 53.368, lng: -1.497, zoom: 14 },
-  { label: "Broomhill & Crookes", lat: 53.382, lng: -1.498, zoom: 14 },
-  { label: "City & Kelham", lat: 53.383, lng: -1.474, zoom: 15 },
-  { label: "Spital Hill & North", lat: 53.391, lng: -1.459, zoom: 15 },
-  { label: "London & Abbeydale", lat: 53.366, lng: -1.476, zoom: 14 },
-  { label: "Woodseats & South", lat: 53.342, lng: -1.478, zoom: 14 },
+  { label: "Broomhill & Crookes", lat: 53.38, lng: -1.505, zoom: 13 },
+  { label: "City & Kelham", lat: 53.382, lng: -1.475, zoom: 15 },
+  { label: "London & Abbeydale", lat: 53.365, lng: -1.476, zoom: 14 },
+  { label: "Dore & Woodseats", lat: 53.336, lng: -1.498, zoom: 13 },
+  { label: "East & North", lat: 53.394, lng: -1.44, zoom: 12 },
 ];
 
 type MapFilter = "all" | "visited" | "queued" | "byob" | "boosted";
