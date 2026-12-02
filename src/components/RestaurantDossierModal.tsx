@@ -8,9 +8,12 @@ import {
   Calendar,
   Camera,
   CheckCircle2,
+  Dices,
   Flame,
+  Gavel,
   MapPin,
   MessageSquare,
+  Newspaper,
   Scale,
   Send,
   Share2,
@@ -21,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { GINGER_BEER_OPTIONS, SCORE_CATEGORIES } from "@/lib/scoring";
+import { getTribunalVerdict } from "@/lib/analytics";
 import { compressImageToDataUrl } from "@/lib/image-compress";
 import { RadialScoreRing, WaxSealVerdict } from "./RadialScoreRing";
 import { CategoryRadarChart } from "./CategoryRadarChart";
@@ -43,6 +47,8 @@ interface RestaurantDossierModalProps {
   onOpenBallot: (restaurant: RestaurantWithStats) => void;
   onGraduate?: (restaurant: RestaurantWithStats) => void;
   onShareText?: (text: string, label: string) => void;
+  onOpenPoster?: (restaurant: RestaurantWithStats) => void;
+  onOpenBetLine?: (restaurant: RestaurantWithStats) => void;
   onDataUpdated: (data: AppBootstrapPayload, toastMsg?: string) => void;
 }
 
@@ -54,9 +60,16 @@ export function RestaurantDossierModal({
   onOpenBallot,
   onGraduate,
   onShareText,
+  onOpenPoster,
+  onOpenBetLine,
   onDataUpdated,
 }: RestaurantDossierModalProps) {
   const [tab, setTab] = useState<DossierTab>("overview");
+
+  // Tribunal flag composer state
+  const [flaggingBallotId, setFlaggingBallotId] = useState<string | null>(null);
+  const [tribunalReason, setTribunalReason] = useState("");
+  const [tribunalBusy, setTribunalBusy] = useState(false);
 
   // Comment state
   const [commentText, setCommentText] = useState("");
@@ -210,6 +223,70 @@ export function RestaurantDossierModal({
     const json = await res.json();
     if (res.ok && json.data) onDataUpdated(json.data);
   };
+
+  const handleFlagTribunal = async (
+    ballotId: string,
+    accusedMemberId: string
+  ) => {
+    if (!activeMemberId || !tribunalReason.trim() || tribunalBusy) return;
+    setTribunalBusy(true);
+    try {
+      const res = await fetch("/api/tribunals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ballotId,
+          restaurantId: restaurant.id,
+          accusedMemberId,
+          flaggedByMemberId: activeMemberId,
+          reason: tribunalReason,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.data) {
+        setFlaggingBallotId(null);
+        setTribunalReason("");
+        onDataUpdated(
+          json.data,
+          `The Curry Tribunal has been summoned against ${
+            memberMap.get(accusedMemberId)?.name ?? "ballot"
+          }!`
+        );
+      }
+    } finally {
+      setTribunalBusy(false);
+    }
+  };
+
+  const handleTribunalVote = async (
+    ballotId: string,
+    verdict: "guilty" | "fair"
+  ) => {
+    if (!activeMemberId || tribunalBusy) return;
+    setTribunalBusy(true);
+    try {
+      const res = await fetch("/api/tribunals", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ballotId, memberId: activeMemberId, verdict }),
+      });
+      const json = await res.json();
+      if (res.ok && json.data) {
+        onDataUpdated(
+          json.data,
+          verdict === "guilty"
+            ? "Jury vote cast: GUILTY (Stitch-Up) 🚨"
+            : "Jury vote cast: Fair Play ✅"
+        );
+      }
+    } finally {
+      setTribunalBusy(false);
+    }
+  };
+
+  const tribunalsByBallot = new Map(
+    restaurant.tribunals.map((t) => [t.ballotId, t])
+  );
 
   return (
     <AnimatePresence>
@@ -554,29 +631,157 @@ export function RestaurantDossierModal({
                       </div>
                     )}
 
-                    {/* Individual Ballots */}
+                    {/* Full Side-by-Side Member × Category Score Matrix */}
+                    {restaurant.ballots.length > 0 && (
+                      <div className="rounded-2xl bg-[#16161F] border border-white/8 p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-xs font-display uppercase tracking-widest text-[#F5EFE6] font-bold">
+                            All-Member Score Breakdown
+                          </h3>
+                          <span className="text-[10px] text-[#8B8071]">
+                            Scroll ↔
+                          </span>
+                        </div>
+
+                        <div className="overflow-x-auto -mx-1 px-1">
+                          <table className="w-full text-[11px] border-collapse">
+                            <thead>
+                              <tr className="border-b border-white/10 text-[#9E9384]">
+                                <th className="text-left py-1.5 pr-2 font-semibold sticky left-0 bg-[#16161F]">
+                                  Category
+                                </th>
+                                <th className="text-center py-1.5 px-1.5 font-bold text-[#F59E0B]">
+                                  Avg
+                                </th>
+                                {restaurant.ballots.map((b) => {
+                                  const m = memberMap.get(b.memberId);
+                                  return (
+                                    <th
+                                      key={b.id}
+                                      className="text-center py-1.5 px-1.5 font-semibold text-[#F5EFE6] whitespace-nowrap"
+                                    >
+                                      {m?.shortName ?? b.memberId}
+                                    </th>
+                                  );
+                                })}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {SCORE_CATEGORIES.map((cat) => {
+                                const avg = stats.categoryAverages[cat.key];
+                                return (
+                                  <tr
+                                    key={cat.key}
+                                    className="border-b border-white/5"
+                                  >
+                                    <td className="py-1.5 pr-2 text-[#C7BCAE] font-medium whitespace-nowrap sticky left-0 bg-[#16161F]">
+                                      {cat.short}
+                                    </td>
+                                    <td className="py-1.5 px-1.5 text-center font-mono-num font-bold text-[#F59E0B]">
+                                      {avg !== null ? avg.toFixed(1) : "—"}
+                                    </td>
+                                    {restaurant.ballots.map((b) => {
+                                      const val = b[cat.key];
+                                      const delta =
+                                        avg !== null ? val - avg : 0;
+                                      const tone =
+                                        delta <= -1.25
+                                          ? "text-red-300 bg-red-600/20 font-extrabold"
+                                          : delta >= 1.25
+                                          ? "text-emerald-300 bg-emerald-500/15 font-extrabold"
+                                          : "text-[#F5EFE6]";
+                                      return (
+                                        <td
+                                          key={b.id}
+                                          className="py-1 px-1 text-center"
+                                        >
+                                          <span
+                                            className={`inline-block min-w-[28px] py-0.5 px-1 rounded-md font-mono-num ${tone}`}
+                                          >
+                                            {val.toFixed(1)}
+                                          </span>
+                                        </td>
+                                      );
+                                    })}
+                                  </tr>
+                                );
+                              })}
+                              <tr className="bg-white/[0.03] font-bold">
+                                <td className="py-2 pr-2 text-[#F5EFE6] sticky left-0 bg-[#1B1B26]">
+                                  Total Avg
+                                </td>
+                                <td className="py-2 px-1.5 text-center font-mono-num text-[#F59E0B]">
+                                  {stats.overallAverage !== null
+                                    ? stats.overallAverage.toFixed(2)
+                                    : "—"}
+                                </td>
+                                {restaurant.ballots.map((b) => {
+                                  const avgScore =
+                                    (b.ambience +
+                                      b.price +
+                                      b.service +
+                                      b.starters +
+                                      b.mains +
+                                      b.popadoms +
+                                      b.afterCare +
+                                      b.drinks) /
+                                    8;
+                                  return (
+                                    <td
+                                      key={b.id}
+                                      className="py-2 px-1.5 text-center font-mono-num text-[#FDE68A]"
+                                    >
+                                      {avgScore.toFixed(2)}
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Individual Ballots + Full 8-Category Breakdown + Curry Tribunal */}
                     {restaurant.ballots.length > 0 && (
                       <div className="space-y-2.5">
                         <h3 className="text-xs font-display uppercase tracking-widest text-[#A99D8C] font-bold px-1">
-                          Sealed Ballots
+                          Sealed Ballots & Tribunal
                         </h3>
                         {restaurant.ballots.map((b) => {
                           const m = memberMap.get(b.memberId);
                           const gingerBadge = GINGER_BEER_OPTIONS.find(
                             (o) => o.value === b.gingerBeerStatus
                           )?.badge;
+                          const tribunal = tribunalsByBallot.get(b.id);
+                          const triStatus = tribunal
+                            ? getTribunalVerdict(tribunal)
+                            : null;
+                          const isAccused = b.memberId === activeMemberId;
+                          const myJuryVote =
+                            tribunal && activeMemberId
+                              ? tribunal.votes[activeMemberId]
+                              : undefined;
+                          const isFlaggingThis = flaggingBallotId === b.id;
+
                           return (
                             <div
                               key={b.id}
-                              className="rounded-2xl bg-[#16161F] border border-white/8 p-3.5 space-y-2"
+                              className={`rounded-2xl border p-3.5 space-y-2.5 ${
+                                triStatus?.status === "contested"
+                                  ? "bg-[#221215] border-red-500/55"
+                                  : triStatus?.status === "upheld"
+                                  ? "bg-[#131C1A] border-emerald-500/40"
+                                  : "bg-[#16161F] border-white/8"
+                              }`}
                             >
-                              <div className="flex items-center justify-between">
+                              <div className="flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-2 min-w-0">
                                   {m?.avatarImage ? (
                                     <img
                                       src={m.avatarImage}
                                       alt={m.name}
-                                      className="w-8 h-8 rounded-lg object-cover border border-[#F59E0B]/40"
+                                      className="w-9 h-9 rounded-xl object-cover border border-[#F59E0B]/45"
                                     />
                                   ) : (
                                     <span className="text-lg">
@@ -592,7 +797,7 @@ export function RestaurantDossierModal({
                                     </p>
                                   </div>
                                 </div>
-                                <span className="font-mono-num text-base font-extrabold text-[#F5EFE6] bg-[#D9381E]/20 border border-[#D9381E]/40 px-2.5 py-1 rounded-xl">
+                                <span className="font-mono-num text-base font-extrabold text-[#F5EFE6] bg-[#D9381E]/20 border border-[#D9381E]/40 px-2.5 py-1 rounded-xl shrink-0">
                                   {(
                                     (b.ambience +
                                       b.price +
@@ -605,6 +810,42 @@ export function RestaurantDossierModal({
                                     8
                                   ).toFixed(2)}
                                 </span>
+                              </div>
+
+                              {/* 8-Category Individual Score Grid */}
+                              <div className="grid grid-cols-4 gap-1.5">
+                                {SCORE_CATEGORIES.map((cat) => {
+                                  const val = b[cat.key];
+                                  const avg = stats.categoryAverages[cat.key];
+                                  const diff = avg !== null ? val - avg : 0;
+                                  return (
+                                    <div
+                                      key={cat.key}
+                                      className={`rounded-xl px-2 py-1.5 text-center border ${
+                                        diff <= -1.25
+                                          ? "bg-red-950/50 border-red-500/40"
+                                          : diff >= 1.25
+                                          ? "bg-emerald-950/40 border-emerald-500/35"
+                                          : "bg-[#0D0D14] border-white/6"
+                                      }`}
+                                    >
+                                      <span className="block text-[9px] uppercase tracking-wider text-[#9E9384] truncate">
+                                        {cat.short}
+                                      </span>
+                                      <span
+                                        className={`font-mono-num text-xs font-extrabold ${
+                                          diff <= -1.25
+                                            ? "text-red-300"
+                                            : diff >= 1.25
+                                            ? "text-emerald-300"
+                                            : "text-[#F5EFE6]"
+                                        }`}
+                                      >
+                                        {val.toFixed(1)}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
                               </div>
 
                               <div className="flex flex-wrap gap-1.5 text-[10px]">
@@ -658,6 +899,160 @@ export function RestaurantDossierModal({
                                   )}
                                   {b.overallNotes && <p>{b.overallNotes}</p>}
                                 </div>
+                              )}
+
+                              {/* === THE CURRY TRIBUNAL PANEL === */}
+                              {tribunal && triStatus ? (
+                                <div className="rounded-xl bg-black/45 border border-white/10 p-3 space-y-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span
+                                      className={`text-[10px] font-display font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full flex items-center gap-1 ${
+                                        triStatus.status === "contested"
+                                          ? "bg-red-600 text-white"
+                                          : triStatus.status === "upheld"
+                                          ? "bg-emerald-500 text-black"
+                                          : "bg-[#F59E0B] text-black"
+                                      }`}
+                                    >
+                                      <Gavel className="w-3 h-3" />
+                                      {triStatus.status === "contested"
+                                        ? "🚨 CONTESTED BALLOT"
+                                        : triStatus.status === "upheld"
+                                        ? "✅ VERDICT UPHELD"
+                                        : "⚖️ ON TRIAL"}
+                                    </span>
+                                    <span className="font-mono-num text-[10px] text-[#C7BCAE]">
+                                      Guilty {triStatus.guiltyCount} · Fair{" "}
+                                      {triStatus.fairCount}
+                                    </span>
+                                  </div>
+
+                                  <p className="text-xs text-[#F5EFE6] italic">
+                                    &ldquo;{tribunal.reason}&rdquo;
+                                    <span className="not-italic text-[10px] text-[#9E9384] ml-1.5">
+                                      — flagged by{" "}
+                                      {memberMap.get(tribunal.flaggedByMemberId)
+                                        ?.shortName ?? tribunal.flaggedByMemberId}
+                                    </span>
+                                  </p>
+
+                                  {!isAccused && activeMemberId ? (
+                                    <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                                      <button
+                                        type="button"
+                                        disabled={tribunalBusy}
+                                        onClick={() =>
+                                          void handleTribunalVote(
+                                            b.id,
+                                            "guilty"
+                                          )
+                                        }
+                                        className={`py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                                          myJuryVote === "guilty"
+                                            ? "bg-red-600 border-red-400 text-white"
+                                            : "bg-white/5 border-white/10 text-red-300"
+                                        }`}
+                                      >
+                                        🚨 Guilty (Stitch-Up)
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={tribunalBusy}
+                                        onClick={() =>
+                                          void handleTribunalVote(b.id, "fair")
+                                        }
+                                        className={`py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                                          myJuryVote === "fair"
+                                            ? "bg-emerald-500 border-emerald-300 text-black"
+                                            : "bg-white/5 border-white/10 text-emerald-300"
+                                        }`}
+                                      >
+                                        ✅ Fair Play
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <p className="text-[10px] text-[#8B8071]">
+                                      The accused cannot vote on their own
+                                      Tribunal.
+                                    </p>
+                                  )}
+                                </div>
+                              ) : (
+                                !isAccused &&
+                                activeMemberId && (
+                                  <div className="pt-1 border-t border-white/6">
+                                    {!isFlaggingThis ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setFlaggingBallotId(b.id);
+                                          setTribunalReason("");
+                                        }}
+                                        className="text-[11px] font-semibold text-[#A99D8C] hover:text-[#F59E0B] flex items-center gap-1"
+                                      >
+                                        <Gavel className="w-3 h-3" />
+                                        Flag Dodgy Score for Curry Tribunal
+                                      </button>
+                                    ) : (
+                                      <div className="space-y-2 pt-1">
+                                        <div className="flex flex-wrap gap-1">
+                                          {[
+                                            "Brutal stitch-up!",
+                                            "Were we at the same table?!",
+                                            "Way too generous",
+                                          ].map((preset) => (
+                                            <button
+                                              key={preset}
+                                              type="button"
+                                              onClick={() =>
+                                                setTribunalReason(preset)
+                                              }
+                                              className="text-[10px] px-2 py-0.5 rounded-full bg-white/8 text-[#FDE68A]"
+                                            >
+                                              {preset}
+                                            </button>
+                                          ))}
+                                        </div>
+                                        <div className="flex gap-1.5">
+                                          <input
+                                            type="text"
+                                            value={tribunalReason}
+                                            onChange={(e) =>
+                                              setTribunalReason(e.target.value)
+                                            }
+                                            placeholder="State your charge..."
+                                            className="flex-1 rounded-xl bg-[#0B0B0E] border border-[#F59E0B]/40 px-2.5 py-1.5 text-xs text-[#F5EFE6] outline-none"
+                                          />
+                                          <button
+                                            type="button"
+                                            disabled={
+                                              !tribunalReason.trim() ||
+                                              tribunalBusy
+                                            }
+                                            onClick={() =>
+                                              void handleFlagTribunal(
+                                                b.id,
+                                                b.memberId
+                                              )
+                                            }
+                                            className="px-3 py-1.5 rounded-xl bg-red-600 text-white text-xs font-bold disabled:opacity-45"
+                                          >
+                                            Summon
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setFlaggingBallotId(null)
+                                            }
+                                            className="px-2 py-1.5 rounded-xl bg-white/8 text-xs text-[#A99D8C]"
+                                          >
+                                            ✕
+                                          </button>
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                )
                               )}
                             </div>
                           );
@@ -1037,11 +1432,22 @@ export function RestaurantDossierModal({
                 <button
                   type="button"
                   onClick={() => onOpenBallot(restaurant)}
-                  className="flex-1 py-3.5 rounded-2xl bg-gradient-to-r from-[#D9381E] to-[#B91C1C] text-[#F5EFE6] font-display font-bold uppercase tracking-wider text-sm shadow-[0_8px_24px_rgba(217,56,30,0.4)] active:scale-[0.98] transition flex items-center justify-center gap-2"
+                  className="flex-1 py-3.5 rounded-2xl bg-gradient-to-r from-[#D9381E] to-[#B91C1C] text-[#F5EFE6] font-display font-bold uppercase tracking-wider text-xs sm:text-sm shadow-[0_8px_24px_rgba(217,56,30,0.4)] active:scale-[0.98] transition flex items-center justify-center gap-1.5"
                 >
                   <Sparkles className="w-4 h-4 text-[#FDE68A]" />
-                  {myBallot ? "Edit My Ballot" : "Cast My Ballot"}
+                  {myBallot ? "Edit Ballot" : "Cast Ballot"}
                 </button>
+                {onOpenPoster && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPoster(restaurant)}
+                    className="py-3.5 px-3.5 rounded-2xl bg-[#F59E0B]/18 border border-[#F59E0B]/50 text-[#FDE68A] text-xs font-bold flex items-center gap-1.5 active:scale-95 transition"
+                    title="Generate Verdict Poster PNG"
+                  >
+                    <Newspaper className="w-4 h-4" />
+                    Poster
+                  </button>
+                )}
                 {onShareText && (
                   <button
                     type="button"
@@ -1065,22 +1471,34 @@ export function RestaurantDossierModal({
                       }`;
                       onShareText(summary, `${restaurant.name} Verdict`);
                     }}
-                    className="py-3.5 px-4 rounded-2xl bg-white/8 border border-white/15 text-[#F5EFE6] text-xs font-bold flex items-center gap-1.5"
-                    aria-label="Share verdict"
+                    className="py-3.5 px-3.5 rounded-2xl bg-white/8 border border-white/15 text-[#F5EFE6] text-xs font-bold flex items-center gap-1"
+                    aria-label="Share text verdict"
                   >
                     <Share2 className="w-4 h-4 text-[#F59E0B]" />
                   </button>
                 )}
               </>
             ) : (
-              <button
-                type="button"
-                onClick={() => onGraduate?.(restaurant)}
-                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#F59E0B] to-[#D97706] text-[#0B0B0E] font-display font-extrabold uppercase tracking-wider text-sm active:scale-[0.98] transition flex items-center justify-center gap-2"
-              >
-                <Flame className="w-4 h-4" />
-                We Ate Here — Summon Council
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => onGraduate?.(restaurant)}
+                  className="flex-1 py-3.5 rounded-2xl bg-gradient-to-r from-[#F59E0B] to-[#D97706] text-[#0B0B0E] font-display font-extrabold uppercase tracking-wider text-xs sm:text-sm active:scale-[0.98] transition flex items-center justify-center gap-1.5"
+                >
+                  <Flame className="w-4 h-4" />
+                  We Ate Here
+                </button>
+                {onOpenBetLine && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenBetLine(restaurant)}
+                    className="py-3.5 px-4 rounded-2xl bg-[#1A1A28] border border-[#F59E0B]/45 text-[#FDE68A] text-xs font-bold flex items-center gap-1.5 active:scale-95 transition"
+                  >
+                    <Dices className="w-4 h-4 text-[#F59E0B]" />
+                    Bet Line ({restaurant.predictions.length})
+                  </button>
+                )}
+              </>
             )}
           </div>
         </motion.div>

@@ -163,6 +163,52 @@ export const conclave = pgTable("conclave", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+// Pre-Curry Prediction Market ("Bet the Line")
+export const predictions = pgTable(
+  "predictions",
+  {
+    id: text("id").primaryKey(), // `${restaurantId}__${memberId}`
+    restaurantId: text("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => members.id, { onDelete: "cascade" }),
+    predictedScore: doublePrecision("predicted_score").notNull(),
+    predictedPrice: doublePrecision("predicted_price").notNull(),
+    predictedWipes: boolean("predicted_wipes").notNull().default(true),
+    predictedZeroOverFour: boolean("predicted_zero_over_four")
+      .notNull()
+      .default(true),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("predictions_restaurant_member_idx").on(
+      table.restaurantId,
+      table.memberId
+    ),
+  ]
+);
+
+// "The Curry Tribunal" — Challenge a teammate's dodgy ballot
+export const tribunals = pgTable("tribunals", {
+  ballotId: text("ballot_id")
+    .primaryKey()
+    .references(() => ballots.id, { onDelete: "cascade" }),
+  restaurantId: text("restaurant_id")
+    .notNull()
+    .references(() => restaurants.id, { onDelete: "cascade" }),
+  accusedMemberId: text("accused_member_id")
+    .notNull()
+    .references(() => members.id, { onDelete: "cascade" }),
+  flaggedByMemberId: text("flagged_by_member_id")
+    .notNull()
+    .references(() => members.id, { onDelete: "cascade" }),
+  reason: text("reason").notNull(),
+  votesJson: text("votes_json").notNull().default("{}"), // JSON map: memberId -> "guilty" | "fair"
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const loreEntries = pgTable("lore_entries", {
   id: text("id").primaryKey(),
   quote: text("quote").notNull(),

@@ -42,6 +42,7 @@ interface LeaderboardTabProps {
   onCastBallot: (r: RestaurantWithStats) => void;
   onOpenAddVisited: () => void;
   onOpenCompare: () => void;
+  onOpenBetLine: (r: RestaurantWithStats) => void;
   onDataUpdated: (data: AppBootstrapPayload, toastMsg?: string) => void;
   onShareText: (text: string, label: string) => void;
 }
@@ -55,6 +56,7 @@ export function LeaderboardTab({
   onCastBallot,
   onOpenAddVisited,
   onOpenCompare,
+  onOpenBetLine,
   onDataUpdated,
   onShareText,
 }: LeaderboardTabProps) {
@@ -153,7 +155,7 @@ export function LeaderboardTab({
         </div>
       </div>
 
-      {/* Next Curry Night Planner & Live RSVP */}
+      {/* Next Curry Night Planner, Venue Poll, Live RSVP & Bet the Line */}
       <ConclavePlannerCard
         conclave={conclave}
         restaurants={restaurants}
@@ -161,6 +163,7 @@ export function LeaderboardTab({
         activeMember={activeMember}
         onDataUpdated={onDataUpdated}
         onShareText={onShareText}
+        onOpenBetLine={onOpenBetLine}
       />
 
       {/* Sort Chips */}

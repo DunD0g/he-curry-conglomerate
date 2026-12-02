@@ -9,7 +9,10 @@ import {
   BookOpen,
   Coins,
   Crown,
+  Dices,
   Flame,
+  Gavel,
+  HeartHandshake,
   Medal,
   Shield,
   Swords,
@@ -22,6 +25,11 @@ import {
   roundToTwo,
   SCORE_CATEGORIES,
 } from "@/lib/scoring";
+import {
+  computeBookieStandings,
+  computeRivalryMatrix,
+  getTribunalVerdict,
+} from "@/lib/analytics";
 import type { MemberPublic, RestaurantWithStats } from "@/types";
 
 interface StatsTabProps {
@@ -42,6 +50,34 @@ export function StatsTab({
   onSelectDossier,
 }: StatsTabProps) {
   const [inspectMember, setInspectMember] = useState<MemberPublic | null>(null);
+  const [rivalryFocusId, setRivalryFocusId] = useState<string>(
+    members[0]?.id ?? "luke"
+  );
+
+  const memberMap = useMemo(
+    () => new Map(members.map((m) => [m.id, m])),
+    [members]
+  );
+
+  const rivalry = useMemo(
+    () => computeRivalryMatrix(restaurants, members),
+    [restaurants, members]
+  );
+
+  const bookieStandings = useMemo(
+    () => computeBookieStandings(restaurants, members),
+    [restaurants, members]
+  );
+
+  const allTribunals = useMemo(
+    () =>
+      restaurants.flatMap((r) =>
+        r.tribunals.map((t) => ({ restaurant: r, tribunal: t }))
+      ),
+    [restaurants]
+  );
+
+  const focusedTwins = rivalry.twinsByMember.get(rivalryFocusId);
   const visited = useMemo(
     () =>
       restaurants.filter(
@@ -393,6 +429,282 @@ export function StatsTab({
           </div>
         )}
       </div>
+
+      {/* === COUNCIL RIVALRY & TASTE COMPATIBILITY MATRIX === */}
+      <div className="cult-card rounded-3xl p-4 space-y-3.5">
+        <div className="flex items-center gap-2">
+          <HeartHandshake className="w-5 h-5 text-[#F59E0B]" />
+          <div>
+            <p className="text-[10px] font-display uppercase tracking-[0.22em] text-[#F59E0B] font-bold">
+              8-Category Taste Correlation
+            </p>
+            <h2 className="font-display text-lg font-bold text-[#F5EFE6]">
+              Curry Twins & Rivalry Matrix
+            </h2>
+          </div>
+        </div>
+
+        {/* Select a Council Member to Inspect Twin vs Arch-Nemesis */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {members.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setRivalryFocusId(m.id)}
+              className={`flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-[11px] font-bold border shrink-0 transition ${
+                rivalryFocusId === m.id
+                  ? "bg-[#D9381E] border-[#F59E0B]/70 text-white"
+                  : "bg-[#14141C] border-white/10 text-[#A99D8C]"
+              }`}
+            >
+              {m.avatarImage ? (
+                <img
+                  src={m.avatarImage}
+                  alt={m.shortName}
+                  className="w-5 h-5 rounded-full object-cover"
+                />
+              ) : (
+                <span>{m.avatarEmoji}</span>
+              )}
+              {m.shortName}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-2xl bg-[#101F1A] border border-emerald-500/35 p-3">
+            <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-400">
+              🤝 Curry Twin
+            </span>
+            <p className="font-display font-bold text-sm text-[#F5EFE6] mt-1 truncate">
+              {focusedTwins?.twin?.name ?? "Needs shared vote"}
+            </p>
+            <p className="font-mono-num text-xs text-emerald-300 font-bold">
+              {focusedTwins?.twinMatch !== null &&
+              focusedTwins?.twinMatch !== undefined
+                ? `${focusedTwins.twinMatch}% Taste Match`
+                : "—"}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-[#221215] border border-red-500/40 p-3">
+            <span className="text-[10px] uppercase tracking-wider font-bold text-red-400">
+              ⚔️ Arch-Nemesis
+            </span>
+            <p className="font-display font-bold text-sm text-[#F5EFE6] mt-1 truncate">
+              {focusedTwins?.nemesis?.name ?? "Needs shared vote"}
+            </p>
+            <p className="font-mono-num text-xs text-red-300 font-bold">
+              {focusedTwins?.nemesisMatch !== null &&
+              focusedTwins?.nemesisMatch !== undefined
+                ? `${focusedTwins.nemesisMatch}% Taste Match`
+                : "—"}
+            </p>
+          </div>
+        </div>
+
+        {/* 6x6 Taste Match % Heatmap */}
+        <div className="overflow-x-auto -mx-1 px-1">
+          <table className="w-full text-[10px] border-collapse">
+            <thead>
+              <tr className="text-[#8B8071]">
+                <th className="text-left py-1 pr-1 font-semibold">Seat</th>
+                {members.map((m) => (
+                  <th
+                    key={m.id}
+                    className="text-center py-1 px-0.5 font-semibold truncate max-w-[44px]"
+                  >
+                    {m.shortName.slice(0, 5)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {members.map((rowM) => (
+                <tr key={rowM.id}>
+                  <td className="py-1 pr-1.5 font-bold text-[#C7BCAE] whitespace-nowrap">
+                    {rowM.shortName.slice(0, 6)}
+                  </td>
+                  {members.map((colM) => {
+                    if (rowM.id === colM.id) {
+                      return (
+                        <td key={colM.id} className="p-0.5 text-center">
+                          <span className="block py-1 rounded-md bg-white/5 text-[#525263] font-mono-num">
+                            —
+                          </span>
+                        </td>
+                      );
+                    }
+                    const pair = rivalry.pairs.get(`${rowM.id}__${colM.id}`);
+                    const pct = pair?.matchPercent ?? null;
+                    const bg =
+                      pct === null
+                        ? "bg-white/[0.03] text-[#525263]"
+                        : pct >= 78
+                        ? "bg-emerald-500/25 text-emerald-200 font-bold"
+                        : pct >= 60
+                        ? "bg-[#F59E0B]/20 text-[#FDE68A] font-semibold"
+                        : "bg-red-600/28 text-red-200 font-bold";
+                    return (
+                      <td key={colM.id} className="p-0.5 text-center">
+                        <span
+                          className={`block py-1 rounded-md font-mono-num ${bg}`}
+                        >
+                          {pct !== null ? `${pct}%` : "·"}
+                        </span>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Wildest Hot Takes Hall of Fame */}
+        {rivalry.hotTakes.length > 0 && (
+          <div className="pt-2 border-t border-white/8 space-y-1.5">
+            <p className="text-[10px] uppercase tracking-wider font-bold text-[#F59E0B]">
+              🔥 Wildest Hot Takes (Biggest Outliers)
+            </p>
+            {rivalry.hotTakes.map((ht, i) => {
+              const m = memberMap.get(ht.memberId);
+              const rest = restMap.get(ht.restaurantId);
+              return (
+                <button
+                  key={`${ht.restaurantId}-${ht.memberId}-${ht.categoryKey}-${i}`}
+                  type="button"
+                  onClick={() => rest && onSelectDossier(rest)}
+                  className="w-full rounded-xl bg-[#0E0E15] border border-white/6 px-3 py-2 flex items-center justify-between gap-2 text-left"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#F5EFE6] truncate">
+                      {m?.name ?? ht.memberId} · {ht.restaurantName} (
+                      {ht.categoryLabel})
+                    </p>
+                    <p className="text-[10px] text-[#9E9384]">
+                      Scored{" "}
+                      <strong className="text-[#F5EFE6] font-mono-num">
+                        {ht.memberScore.toFixed(1)}
+                      </strong>{" "}
+                      vs Council avg {ht.councilAverage.toFixed(1)}
+                    </p>
+                  </div>
+                  <span
+                    className={`font-mono-num text-xs font-extrabold px-2 py-0.5 rounded-lg shrink-0 ${
+                      ht.delta < 0
+                        ? "bg-red-600/25 text-red-300"
+                        : "bg-emerald-500/20 text-emerald-300"
+                    }`}
+                  >
+                    {ht.delta > 0 ? `+${ht.delta.toFixed(1)}` : ht.delta.toFixed(1)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* === SHEFFIELD CURRY BOOKIE LEADERBOARD (BET THE LINE) === */}
+      <div className="cult-card rounded-3xl p-4 space-y-3">
+        <div className="flex items-center gap-2">
+          <Dices className="w-5 h-5 text-[#F59E0B]" />
+          <div>
+            <p className="text-[10px] font-display uppercase tracking-[0.22em] text-[#F59E0B] font-bold">
+              Bet the Line Standings
+            </p>
+            <h2 className="font-display text-lg font-bold text-[#F5EFE6]">
+              Curry Bookie Leaderboard
+            </h2>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          {bookieStandings.map((row, idx) => (
+            <div
+              key={row.member.id}
+              className="rounded-xl bg-[#15151E] border border-white/8 px-3 py-2 flex items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="font-mono-num text-xs font-bold text-[#8B8071] w-4">
+                  #{idx + 1}
+                </span>
+                {row.member.avatarImage ? (
+                  <img
+                    src={row.member.avatarImage}
+                    alt={row.member.shortName}
+                    className="w-7 h-7 rounded-lg object-cover border border-[#F59E0B]/40"
+                  />
+                ) : (
+                  <span>{row.member.avatarEmoji}</span>
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#F5EFE6] truncate">
+                    {row.member.name}
+                  </p>
+                  <p className="text-[10px] text-[#9E9384]">
+                    {row.settledBets} settled · {row.activeBets} active slip
+                    {row.activeBets === 1 ? "" : "s"}
+                  </p>
+                </div>
+              </div>
+              <span className="font-mono-num text-sm font-extrabold text-[#F59E0B]">
+                {row.totalPoints} pts
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* === THE CURRY TRIBUNAL DOCKET === */}
+      {allTribunals.length > 0 && (
+        <div className="rounded-3xl border border-[#F59E0B]/35 bg-gradient-to-br from-[#211514] to-[#131219] p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="font-display text-sm font-bold text-[#FDE68A] uppercase tracking-wider flex items-center gap-1.5">
+              <Gavel className="w-4 h-4 text-[#F59E0B]" />
+              Curry Tribunal Docket
+            </h3>
+            <span className="font-mono-num text-xs font-bold text-[#F59E0B]">
+              {allTribunals.length} case{allTribunals.length === 1 ? "" : "s"}
+            </span>
+          </div>
+          <div className="space-y-2">
+            {allTribunals.map(({ restaurant, tribunal }) => {
+              const st = getTribunalVerdict(tribunal);
+              const accused = memberMap.get(tribunal.accusedMemberId);
+              return (
+                <button
+                  key={tribunal.ballotId}
+                  type="button"
+                  onClick={() => onSelectDossier(restaurant)}
+                  className="w-full rounded-2xl bg-black/35 border border-white/10 p-3 text-left flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#F5EFE6] truncate">
+                      {accused?.name ?? tribunal.accusedMemberId} @{" "}
+                      {restaurant.name}
+                    </p>
+                    <p className="text-[11px] text-[#C7BCAE] italic truncate">
+                      &ldquo;{tribunal.reason}&rdquo;
+                    </p>
+                  </div>
+                  <span
+                    className={`text-[10px] font-extrabold px-2 py-1 rounded-lg shrink-0 ${
+                      st.status === "contested"
+                        ? "bg-red-600 text-white"
+                        : st.status === "upheld"
+                        ? "bg-emerald-500 text-black"
+                        : "bg-[#F59E0B] text-black"
+                    }`}
+                  >
+                    {st.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Council Achievements / Milestones */}
       <div className="cult-card rounded-3xl p-4 space-y-3">

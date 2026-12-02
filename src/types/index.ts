@@ -76,6 +76,29 @@ export interface ConclavePlan {
   venueVotes: Record<string, string>; // memberId -> restaurantId
 }
 
+export interface PredictionRecord {
+  id: string;
+  restaurantId: string;
+  memberId: string;
+  predictedScore: number;
+  predictedPrice: number;
+  predictedWipes: boolean;
+  predictedZeroOverFour: boolean;
+  updatedAt: string;
+}
+
+export type TribunalVote = "guilty" | "fair";
+
+export interface TribunalRecord {
+  ballotId: string;
+  restaurantId: string;
+  accusedMemberId: string;
+  flaggedByMemberId: string;
+  reason: string;
+  votes: Record<string, TribunalVote>; // jurorMemberId -> "guilty" | "fair"
+  createdAt: string;
+}
+
 export interface RestaurantRecord {
   id: string;
   name: string;
@@ -105,6 +128,8 @@ export interface RestaurantWithStats extends RestaurantRecord {
   comments: CommentRecord[];
   photos: PhotoRecord[];
   dishes: DishRecord[];
+  predictions: PredictionRecord[];
+  tribunals: TribunalRecord[];
   upvoteMemberIds: string[];
   upvoteCount: number;
   boostMemberIds: string[];

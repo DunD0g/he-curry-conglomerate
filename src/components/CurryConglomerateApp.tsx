@@ -21,6 +21,8 @@ import { BallotDrawer } from "./BallotDrawer";
 import { RestaurantDossierModal } from "./RestaurantDossierModal";
 import { AddRestaurantModal } from "./AddRestaurantModal";
 import { CompareModal } from "./CompareModal";
+import { VerdictPosterModal } from "./VerdictPosterModal";
+import { BetTheLineModal } from "./BetTheLineModal";
 import {
   EffectsOverlay,
   type CelebrationPayload,
@@ -56,6 +58,8 @@ export function CurryConglomerateApp({
 
   const [dossierId, setDossierId] = useState<string | null>(null);
   const [ballotRestId, setBallotRestId] = useState<string | null>(null);
+  const [posterRestId, setPosterRestId] = useState<string | null>(null);
+  const [betLineRestId, setBetLineRestId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -91,6 +95,16 @@ export function CurryConglomerateApp({
   const ballotRestaurant = useMemo(
     () => data.restaurants.find((r) => r.id === ballotRestId) ?? null,
     [data.restaurants, ballotRestId]
+  );
+
+  const posterRestaurant = useMemo(
+    () => data.restaurants.find((r) => r.id === posterRestId) ?? null,
+    [data.restaurants, posterRestId]
+  );
+
+  const betLineRestaurant = useMemo(
+    () => data.restaurants.find((r) => r.id === betLineRestId) ?? null,
+    [data.restaurants, betLineRestId]
   );
 
   const pickLoreQuote = useCallback(
@@ -415,6 +429,7 @@ export function CurryConglomerateApp({
                     setAddModalState({ open: true, defaultStatus: "visited" })
                   }
                   onOpenCompare={() => setCompareOpen(true)}
+                  onOpenBetLine={(r) => setBetLineRestId(r.id)}
                   onDataUpdated={(next, msg) => {
                     setData(next);
                     if (msg) pushToast(msg, undefined, "gold");
@@ -569,9 +584,28 @@ export function CurryConglomerateApp({
         }}
         onGraduate={(r) => void handleGraduateAndBallot(r)}
         onShareText={(txt, lbl) => void handleShareText(txt, lbl)}
+        onOpenPoster={(r) => setPosterRestId(r.id)}
+        onOpenBetLine={(r) => setBetLineRestId(r.id)}
         onDataUpdated={(next, msg) => {
           setData(next);
           if (msg) pushToast(msg, undefined, "gold");
+        }}
+      />
+
+      <VerdictPosterModal
+        restaurant={posterRestaurant}
+        onClose={() => setPosterRestId(null)}
+        onToast={(title, subtitle) => pushToast(title, subtitle, "gold")}
+      />
+
+      <BetTheLineModal
+        restaurant={betLineRestaurant}
+        members={data.members}
+        activeMember={activeMember}
+        onClose={() => setBetLineRestId(null)}
+        onUpdated={(next, msg) => {
+          setData(next);
+          pushToast(msg, undefined, "gold");
         }}
       />
 

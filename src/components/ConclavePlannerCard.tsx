@@ -8,6 +8,7 @@ import {
   Check,
   Clock,
   Crown,
+  Dices,
   Edit3,
   Plus,
   Share2,
@@ -30,6 +31,7 @@ interface ConclavePlannerCardProps {
   activeMember: MemberPublic | null;
   onDataUpdated: (data: AppBootstrapPayload, toastMsg?: string) => void;
   onShareText: (text: string, label: string) => void;
+  onOpenBetLine?: (restaurant: RestaurantWithStats) => void;
 }
 
 function downloadIcs(
@@ -76,6 +78,7 @@ export function ConclavePlannerCard({
   activeMember,
   onDataUpdated,
   onShareText,
+  onOpenBetLine,
 }: ConclavePlannerCardProps) {
   const memberMap = useMemo(
     () => new Map(members.map((m) => [m.id, m])),
@@ -461,6 +464,32 @@ export function ConclavePlannerCard({
                   );
                 })}
               </div>
+            )}
+
+            {/* Pre-Curry Prediction Market ("Bet the Line") Trigger */}
+            {onOpenBetLine && (leadingRest || venuePoll.items[0]?.restaurant) && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenBetLine(
+                    (leadingRest ?? venuePoll.items[0]!.restaurant)!
+                  )
+                }
+                className="w-full mt-1 py-2 px-3 rounded-xl bg-gradient-to-r from-[#F59E0B]/18 to-[#D9381E]/18 border border-[#F59E0B]/40 text-xs font-bold text-[#FDE68A] flex items-center justify-between active:scale-[0.99] transition"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Dices className="w-3.5 h-3.5 text-[#F59E0B]" />
+                  Bet the Line:{" "}
+                  {(leadingRest ?? venuePoll.items[0]!.restaurant)!.name}
+                </span>
+                <span className="font-mono-num text-[10px] bg-black/45 px-2 py-0.5 rounded-full">
+                  {
+                    (leadingRest ?? venuePoll.items[0]!.restaurant)!.predictions
+                      .length
+                  }
+                  /{members.length} Slips →
+                </span>
+              </button>
             )}
           </div>
 

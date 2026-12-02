@@ -23,9 +23,12 @@ import type {
   LoreEntryRecord,
   MemberPublic,
   PhotoRecord,
+  PredictionRecord,
   RestaurantRecord,
   RestaurantWithStats,
   RsvpStatus,
+  TribunalRecord,
+  TribunalVote,
 } from "@/types";
 
 export function hashPin(pin: string): string {
@@ -57,6 +60,8 @@ interface LocalVaultData {
   comments: CommentRecord[];
   photos: PhotoRecord[];
   dishes: DishRecord[];
+  predictions: PredictionRecord[];
+  tribunals: TribunalRecord[];
   conclave: ConclavePlan | null;
   lore: LoreEntryRecord[];
 }
@@ -109,6 +114,8 @@ function createInitialVault(): LocalVaultData {
         createdAt: now,
       },
     ],
+    predictions: [],
+    tribunals: [],
     conclave: null,
     lore: SEED_LORE.map((l) => ({
       ...l,
@@ -137,6 +144,8 @@ function readLocalVault(): LocalVaultData {
       comments: parsed.comments ?? initial.comments,
       photos: parsed.photos ?? [],
       dishes: parsed.dishes ?? initial.dishes,
+      predictions: parsed.predictions ?? [],
+      tribunals: parsed.tribunals ?? [],
       conclave: parsed.conclave ?? null,
       lore: parsed.lore ?? initial.lore,
     };
@@ -236,6 +245,8 @@ function assembleBootstrap(
   comments: CommentRecord[],
   photos: PhotoRecord[],
   dishes: DishRecord[],
+  predictions: PredictionRecord[],
+  tribunals: TribunalRecord[],
   conclave: ConclavePlan | null,
   lore: LoreEntryRecord[]
 ): AppBootstrapPayload {
@@ -265,6 +276,20 @@ function assembleBootstrap(
     const list = dishesByRest.get(d.restaurantId) ?? [];
     list.push(d);
     dishesByRest.set(d.restaurantId, list);
+  }
+
+  const predictionsByRest = new Map<string, PredictionRecord[]>();
+  for (const p of predictions) {
+    const list = predictionsByRest.get(p.restaurantId) ?? [];
+    list.push(p);
+    predictionsByRest.set(p.restaurantId, list);
+  }
+
+  const tribunalsByRest = new Map<string, TribunalRecord[]>();
+  for (const t of tribunals) {
+    const list = tribunalsByRest.get(t.restaurantId) ?? [];
+    list.push(t);
+    tribunalsByRest.set(t.restaurantId, list);
   }
 
   const upvotesByRest = new Map<string, string[]>();
@@ -299,6 +324,8 @@ function assembleBootstrap(
       comments: commentsByRest.get(r.id) ?? [],
       photos: photosByRest.get(r.id) ?? [],
       dishes: dishesByRest.get(r.id) ?? [],
+      predictions: predictionsByRest.get(r.id) ?? [],
+      tribunals: tribunalsByRest.get(r.id) ?? [],
       upvoteMemberIds: rUpvotes,
       upvoteCount: rUpvotes.length,
       boostMemberIds: rBoosts,
@@ -464,6 +491,36 @@ async function ensureNeonInitialized(): Promise<void> {
     await db.execute(sql`
       ALTER TABLE conclave
       ADD COLUMN IF NOT EXISTS venue_votes_json text NOT NULL DEFAULT '{}';
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS predictions (
+        id text PRIMARY KEY,
+        restaurant_id text NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        member_id text NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        predicted_score double precision NOT NULL,
+        predicted_price double precision NOT NULL,
+        predicted_wipes boolean NOT NULL DEFAULT true,
+        predicted_zero_over_four boolean NOT NULL DEFAULT true,
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+    `);
+
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS predictions_restaurant_member_idx
+      ON predictions (restaurant_id, member_id);
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS tribunals (
+        ballot_id text PRIMARY KEY REFERENCES ballots(id) ON DELETE CASCADE,
+        restaurant_id text NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+        accused_member_id text NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        flagged_by_member_id text NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        reason text NOT NULL,
+        votes_json text NOT NULL DEFAULT '{}',
+        created_at timestamp NOT NULL DEFAULT now()
+      );
     `);
 
     await db.execute(sql`
@@ -698,6 +755,8 @@ export async function getBootstrapData(): Promise<AppBootstrapPayload> {
       vault.comments,
       vault.photos,
       vault.dishes,
+      vault.predictions,
+      vault.tribunals,
       vault.conclave,
       vault.lore
     );
@@ -713,6 +772,8 @@ export async function getBootstrapData(): Promise<AppBootstrapPayload> {
     commentRows,
     photoRows,
     dishRows,
+    predictionRows,
+    tribunalRows,
     conclaveRows,
     loreRows,
   ] = await Promise.all([
@@ -727,6 +788,14 @@ export async function getBootstrapData(): Promise<AppBootstrapPayload> {
     db.select().from(schema.comments).orderBy(desc(schema.comments.createdAt)),
     db.select().from(schema.photos).orderBy(desc(schema.photos.createdAt)),
     db.select().from(schema.dishes).orderBy(desc(schema.dishes.createdAt)),
+    db
+      .select()
+      .from(schema.predictions)
+      .orderBy(desc(schema.predictions.updatedAt)),
+    db
+      .select()
+      .from(schema.tribunals)
+      .orderBy(desc(schema.tribunals.createdAt)),
     db.select().from(schema.conclave).limit(1),
     db
       .select()
@@ -818,6 +887,27 @@ export async function getBootstrapData(): Promise<AppBootstrapPayload> {
     createdAt: d.createdAt?.toISOString() ?? new Date().toISOString(),
   }));
 
+  const predictions: PredictionRecord[] = predictionRows.map((p) => ({
+    id: p.id,
+    restaurantId: p.restaurantId,
+    memberId: p.memberId,
+    predictedScore: p.predictedScore,
+    predictedPrice: p.predictedPrice,
+    predictedWipes: p.predictedWipes,
+    predictedZeroOverFour: p.predictedZeroOverFour,
+    updatedAt: p.updatedAt?.toISOString() ?? new Date().toISOString(),
+  }));
+
+  const tribunals: TribunalRecord[] = tribunalRows.map((t) => ({
+    ballotId: t.ballotId,
+    restaurantId: t.restaurantId,
+    accusedMemberId: t.accusedMemberId,
+    flaggedByMemberId: t.flaggedByMemberId,
+    reason: t.reason,
+    votes: safeJsonParse<Record<string, TribunalVote>>(t.votesJson, {}),
+    createdAt: t.createdAt?.toISOString() ?? new Date().toISOString(),
+  }));
+
   const conclaveRow = conclaveRows[0];
   const conclave: ConclavePlan | null = conclaveRow
     ? {
@@ -856,6 +946,8 @@ export async function getBootstrapData(): Promise<AppBootstrapPayload> {
     comments,
     photos,
     dishes,
+    predictions,
+    tribunals,
     conclave,
     lore
   );
@@ -1654,6 +1746,171 @@ export async function clearConclavePlan(): Promise<void> {
   }
   const db = await getReadyDb();
   await db.delete(schema.conclave).where(eq(schema.conclave.id, "next"));
+}
+
+// === PRE-CURRY PREDICTION MARKET ("BET THE LINE") ===
+export async function upsertPrediction(input: {
+  restaurantId: string;
+  memberId: string;
+  predictedScore: number;
+  predictedPrice: number;
+  predictedWipes: boolean;
+  predictedZeroOverFour: boolean;
+}): Promise<PredictionRecord> {
+  const id = `${input.restaurantId}__${input.memberId}`;
+  const now = new Date();
+  const record: PredictionRecord = {
+    id,
+    restaurantId: input.restaurantId,
+    memberId: input.memberId,
+    predictedScore: input.predictedScore,
+    predictedPrice: input.predictedPrice,
+    predictedWipes: input.predictedWipes,
+    predictedZeroOverFour: input.predictedZeroOverFour,
+    updatedAt: now.toISOString(),
+  };
+
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    const idx = vault.predictions.findIndex((p) => p.id === id);
+    if (idx >= 0) vault.predictions[idx] = record;
+    else vault.predictions.unshift(record);
+    writeLocalVault(vault);
+    return record;
+  }
+
+  const db = await getReadyDb();
+  await db
+    .insert(schema.predictions)
+    .values({
+      id,
+      restaurantId: input.restaurantId,
+      memberId: input.memberId,
+      predictedScore: input.predictedScore,
+      predictedPrice: input.predictedPrice,
+      predictedWipes: input.predictedWipes,
+      predictedZeroOverFour: input.predictedZeroOverFour,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: schema.predictions.id,
+      set: {
+        predictedScore: input.predictedScore,
+        predictedPrice: input.predictedPrice,
+        predictedWipes: input.predictedWipes,
+        predictedZeroOverFour: input.predictedZeroOverFour,
+        updatedAt: now,
+      },
+    });
+  return record;
+}
+
+// === THE CURRY TRIBUNAL (BALLOT CHALLENGES) ===
+export async function flagBallotTribunal(input: {
+  ballotId: string;
+  restaurantId: string;
+  accusedMemberId: string;
+  flaggedByMemberId: string;
+  reason: string;
+}): Promise<TribunalRecord> {
+  const initialVotes: Record<string, TribunalVote> = {
+    [input.flaggedByMemberId]: "guilty",
+  };
+  const now = new Date();
+  const record: TribunalRecord = {
+    ballotId: input.ballotId,
+    restaurantId: input.restaurantId,
+    accusedMemberId: input.accusedMemberId,
+    flaggedByMemberId: input.flaggedByMemberId,
+    reason: input.reason.trim().slice(0, 220),
+    votes: initialVotes,
+    createdAt: now.toISOString(),
+  };
+
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    const idx = vault.tribunals.findIndex((t) => t.ballotId === input.ballotId);
+    if (idx >= 0) vault.tribunals[idx] = record;
+    else vault.tribunals.unshift(record);
+    writeLocalVault(vault);
+    return record;
+  }
+
+  const db = await getReadyDb();
+  await db
+    .insert(schema.tribunals)
+    .values({
+      ballotId: record.ballotId,
+      restaurantId: record.restaurantId,
+      accusedMemberId: record.accusedMemberId,
+      flaggedByMemberId: record.flaggedByMemberId,
+      reason: record.reason,
+      votesJson: JSON.stringify(initialVotes),
+      createdAt: now,
+    })
+    .onConflictDoUpdate({
+      target: schema.tribunals.ballotId,
+      set: {
+        flaggedByMemberId: record.flaggedByMemberId,
+        reason: record.reason,
+        votesJson: JSON.stringify(initialVotes),
+      },
+    });
+  return record;
+}
+
+export async function voteTribunal(input: {
+  ballotId: string;
+  memberId: string;
+  verdict: TribunalVote;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    const tri = vault.tribunals.find((t) => t.ballotId === input.ballotId);
+    if (!tri) return { ok: false, error: "Tribunal case not found" };
+    if (tri.accusedMemberId === input.memberId) {
+      return { ok: false, error: "The accused cannot vote on their own trial!" };
+    }
+    tri.votes[input.memberId] = input.verdict;
+    writeLocalVault(vault);
+    return { ok: true };
+  }
+
+  const db = await getReadyDb();
+  const [existing] = await db
+    .select()
+    .from(schema.tribunals)
+    .where(eq(schema.tribunals.ballotId, input.ballotId))
+    .limit(1);
+  if (!existing) return { ok: false, error: "Tribunal case not found" };
+  if (existing.accusedMemberId === input.memberId) {
+    return { ok: false, error: "The accused cannot vote on their own trial!" };
+  }
+
+  const votes = safeJsonParse<Record<string, TribunalVote>>(
+    existing.votesJson,
+    {}
+  );
+  votes[input.memberId] = input.verdict;
+
+  await db
+    .update(schema.tribunals)
+    .set({ votesJson: JSON.stringify(votes) })
+    .where(eq(schema.tribunals.ballotId, input.ballotId));
+  return { ok: true };
+}
+
+export async function deleteTribunal(ballotId: string): Promise<void> {
+  if (!isDatabaseConfigured()) {
+    const vault = readLocalVault();
+    vault.tribunals = vault.tribunals.filter((t) => t.ballotId !== ballotId);
+    writeLocalVault(vault);
+    return;
+  }
+  const db = await getReadyDb();
+  await db
+    .delete(schema.tribunals)
+    .where(eq(schema.tribunals.ballotId, ballotId));
 }
 
 // === LORE / SACRED TEXTS ===
